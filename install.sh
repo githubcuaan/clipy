@@ -24,9 +24,9 @@ install_clipy() {
 
 install_config() {
   local hypr_dir="$HOME/.config/hypr"
-  local hypr_conf="$hypr_dir/hyprland.conf"
-  local clipy_conf="$hypr_dir/clipy.conf"
-  local example_conf="$SCRIPT_DIR/examples/hyprland.conf"
+  local hypr_conf="$hypr_dir/hyprland.lua"
+  local clipy_conf="$hypr_dir/clipy.lua"
+  local example_conf="$SCRIPT_DIR/examples/hyprland.lua"
 
   if [ ! -f "$example_conf" ]; then
     echo "Error: $example_conf not found" >&2
@@ -42,17 +42,17 @@ install_config() {
     return
   fi
 
-  if grep -q 'source.*clipy\.conf' "$hypr_conf"; then
+  if grep -q 'require("clipy")' "$hypr_conf"; then
     echo "Source line already present in $hypr_conf. Skipping."
     return
   fi
 
   cat >> "$hypr_conf" <<'EOF'
 
-# clipy
-source = ~/.config/hypr/clipy.conf
+-- clipy
+require("clipy")
 EOF
-  echo "Added 'source = ~/.config/hypr/clipy.conf' → $hypr_conf"
+  echo "Added 'source = ~/.config/hypr/clipy.lua' → $hypr_conf"
   echo "Run 'hyprctl reload' to apply."
 }
 
