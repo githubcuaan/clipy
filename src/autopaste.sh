@@ -5,5 +5,8 @@ auto_paste() {
     return 0
   fi
 
-  hyprctl dispatch exec "sleep $CLIPY_AUTOPASTE_DELAY && wtype -M ctrl -M shift v -m shift -m ctrl"
+  systemd-run --user --no-block bash -c "
+    sleep '${CLIPY_AUTOPASTE_DELAY:-0.2}'
+    wtype -M ctrl -M shift v -m shift -m ctrl
+  " </dev/null >/dev/null 2>&1
 }
