@@ -1,7 +1,7 @@
 # clipy
 
 <p align="center">
-  <img src="docs/clipylogo.png" alt="clipy logo" width="200">
+  <img src="docs/clipy-logo-removebg-preview.png" alt="clipy logo" width="200">
 </p>
 
 <p align="center">
@@ -63,8 +63,8 @@ clipy --version  # print version
 
 ## Configuration (env vars)
 
-| Var                         | Default                      | Description                       |
-| --------------------------- | ---------------------------- | --------------------------------- |
+| Var                      | Default                      | Description                       |
+| ------------------------ | ---------------------------- | --------------------------------- |
 | `CLIPY_TERMINAL`         | `kitty`                      | Terminal for overlay              |
 | `CLIPY_WINDOW_CLASS`     | `fuzzel`                     | Window class for toggle detection |
 | `CLIPY_WINDOW_TITLE`     | `Clipboard`                  | Window title for toggle detection |
