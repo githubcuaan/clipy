@@ -30,7 +30,7 @@ Clipboard history picker for Wayland. Fuzzy search, image preview, auto-paste.
 ## Install
 
 ```sh
-git clone https://github.com/YOUR_USER/clipy
+git clone https://github.com/githubcuaan/clipy
 cd clipy
 ./install.sh
 ```
