@@ -17,7 +17,9 @@ chosen=$(echo "$items" | fzf \
 
 [ -z "$chosen" ] && exit 0
 
-echo "$chosen" | cliphist decode | wl-copy >/dev/null 2>&1
+decoded=$(echo "$chosen" | cliphist decode)
+printf '$s' "$decoded" | wl-copy >/dev/null 2>&1
+
 wl-paste -l >/dev/null
 
 auto_paste
