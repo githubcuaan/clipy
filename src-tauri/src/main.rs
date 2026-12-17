@@ -9,10 +9,20 @@ use std::{
     env,
     io::Write,
     process::{Command, Stdio},
+    sync::Mutex,
     thread,
     time::Duration,
 };
-use tauri::{Emitter, LogicalSize, Manager, Size, WebviewWindow};
+use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PasteTarget {
+    address: String,
+    class: String,
+    pid: u32,
+}
+
+struct PickerState(Mutex<Option<PasteTarget>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -141,25 +151,41 @@ fn paste_args(class: &str, extra_terminals: &str, shortcut: &str) -> &'static [&
     }
 }
 
-fn target_class_from_json(output: &[u8], own_pid: u32) -> Option<String> {
+fn target_from_json(output: &[u8], own_pid: u32) -> Option<PasteTarget> {
     let window: serde_json::Value = serde_json::from_slice(output).ok()?;
-    if window["pid"].as_u64()? == u64::from(own_pid) {
+    let pid = u32::try_from(window["pid"].as_u64()?).ok()?;
+    if pid == own_pid {
         return None;
     }
-    let class = window["class"].as_str()?.trim();
-    (!class.is_empty()).then(|| class.to_owned())
+    let class = window["class"].as_str()?.trim().to_owned();
+    let address = window["address"].as_str()?;
+    // The address is embedded in a Hyprland Lua dispatcher; reject anything
+    // other than the compositor's hexadecimal address format.
+    let hex = address.strip_prefix("0x")?;
+    if class.is_empty() || hex.is_empty() || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(PasteTarget {
+        address: address.to_owned(),
+        class,
+        pid,
+    })
 }
 
-fn active_target_class(own_pid: u32) -> Option<String> {
-    for _ in 0..6 {
-        if let Ok(output) = run("hyprctl", &["activewindow", "-j"], None) {
-            if let Some(class) = target_class_from_json(&output, own_pid) {
-                return Some(class);
-            }
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    None
+fn active_target(own_pid: u32) -> Option<PasteTarget> {
+    target_from_json(
+        &run("hyprctl", &["activewindow", "-j"], None).ok()?,
+        own_pid,
+    )
+}
+
+fn focus_target(target: &PasteTarget) -> bool {
+    let dispatcher = format!("hl.dsp.focus({{ window = 'address:{}' }})", target.address);
+    run("hyprctl", &["dispatch", &dispatcher], None).is_ok()
+}
+
+fn target_is_focused(target: &PasteTarget) -> bool {
+    active_target(std::process::id()).as_ref() == Some(target)
 }
 
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
@@ -220,24 +246,39 @@ fn delete_entry(line: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn choose_entry(line: String, window: WebviewWindow) -> Result<(), String> {
+fn choose_entry(
+    line: String,
+    window: WebviewWindow,
+    state: State<'_, PickerState>,
+) -> Result<(), String> {
     let bytes = decode(&line)?;
     let mime = image_type(&bytes).unwrap_or("text/plain;charset=utf-8");
     copy_to_clipboard(&bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
 
-    if env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true" {
-        let delay = env::var("CLIPY_AUTOPASTE_DELAY")
-            .ok()
-            .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value >= 0.0 && *value <= 30.0)
-            .unwrap_or(0.5);
+    if let Some(target) = state.0.lock().map_err(|error| error.to_string())?.clone() {
         thread::spawn(move || {
-            thread::sleep(Duration::from_secs_f64(delay));
-            if let Some(class) = active_target_class(std::process::id()) {
+            thread::sleep(Duration::from_millis(50));
+            if !focus_target(&target) {
+                return;
+            }
+            if env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true" {
+                let delay = env::var("CLIPY_AUTOPASTE_DELAY")
+                    .ok()
+                    .and_then(|value| value.parse::<f64>().ok())
+                    .filter(|value| value.is_finite() && *value >= 0.0 && *value <= 30.0)
+                    .unwrap_or(0.5);
+                thread::sleep(Duration::from_secs_f64(delay));
+                if !target_is_focused(&target) {
+                    return;
+                }
                 let terminals = env::var("CLIPY_TERMINAL_CLASSES").unwrap_or_default();
                 let shortcut = env::var("CLIPY_PASTE_SHORTCUT").unwrap_or_else(|_| "auto".into());
-                let _ = run("wtype", paste_args(&class, &terminals, &shortcut), None);
+                let _ = run(
+                    "wtype",
+                    paste_args(&target.class, &terminals, &shortcut),
+                    None,
+                );
             }
         });
     }
@@ -261,6 +302,10 @@ fn main() {
                 if window.is_visible().unwrap_or(false) {
                     let _ = window.hide();
                 } else {
+                    let target = active_target(std::process::id());
+                    if let Ok(mut state) = app.state::<PickerState>().0.lock() {
+                        *state = target;
+                    }
                     let _ = window.show();
                     let _ = window.set_focus();
                     let _ = window.emit("clipy-opened", ());
@@ -268,6 +313,7 @@ fn main() {
             }
         }))
         .setup(|app| {
+            app.manage(PickerState(Mutex::new(active_target(std::process::id()))));
             let ratio = env::var("CLIPY_MONITOR_RATIO")
                 .ok()
                 .and_then(|value| value.parse::<f64>().ok())
@@ -282,6 +328,8 @@ fn main() {
                     )))?;
                     window.center()?;
                 }
+                window.show()?;
+                window.set_focus()?;
             }
             Ok(())
         })
@@ -366,13 +414,23 @@ mod tests {
     #[test]
     fn skips_paste_until_focus_leaves_clipy() {
         assert_eq!(
-            target_class_from_json(br#"{"pid":42,"class":"clipy"}"#, 42),
+            target_from_json(br#"{"pid":42,"class":"clipy","address":"0x123"}"#, 42),
             None
         );
         assert_eq!(
-            target_class_from_json(br#"{"pid":99,"class":"firefox"}"#, 42),
-            Some("firefox".to_owned())
+            target_from_json(br#"{"pid":99,"class":"firefox","address":"0xabc"}"#, 42),
+            Some(PasteTarget {
+                address: "0xabc".into(),
+                class: "firefox".into(),
+                pid: 99
+            })
         );
-        assert_eq!(target_class_from_json(br#"{"class":"firefox"}"#, 42), None);
+        assert_eq!(
+            target_from_json(
+                br#"{"pid":99,"class":"firefox","address":"0xabc';evil"}"#,
+                42
+            ),
+            None
+        );
     }
 }

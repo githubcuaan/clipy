@@ -33,7 +33,8 @@ EOF
 cat > "$TMP/hyprctl" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = activewindow ] && [ "${2:-}" = -j ]; then
-  printf '{"class":"%s","pid":123456789}\n' "$CLIPY_TEST_TARGET_CLASS"
+  printf '{"class":"%s","pid":%s,"address":"%s"}\n' \
+    "$CLIPY_TEST_TARGET_CLASS" "$CLIPY_TEST_TARGET_PID" "$CLIPY_TEST_TARGET_ADDRESS"
 else
   exec /usr/bin/hyprctl "$@"
 fi
@@ -52,9 +53,15 @@ EOF
 fi
 chmod +x "$TMP/cliphist" "$TMP/wl-copy" "$TMP/wtype" "$TMP/hyprctl"
 
+read -r target_pid target_address <<< "$(hyprctl activewindow -j | python3 -c '
+import json, sys
+w = json.load(sys.stdin)
+print(w["pid"], w["address"])
+')"
 PATH="$TMP:$PATH" CLIPY_AUTOPASTE=true CLIPY_TEST_COPY="$TMP/copied" \
   CLIPY_TEST_PASTE="$TMP/pasted" \
   CLIPY_TEST_TARGET_CLASS="${CLIPY_TEST_TARGET_CLASS:-kitty}" \
+  CLIPY_TEST_TARGET_PID="$target_pid" CLIPY_TEST_TARGET_ADDRESS="$target_address" \
   "$BIN" >"$TMP/stdout" 2>"$TMP/stderr" &
 PID=$!
 for _ in {1..40}; do

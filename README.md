@@ -56,12 +56,13 @@ also copies it. Opening clipy again refreshes the list.
 | `CLIPY_TERMINAL_CLASSES` | empty | Extra terminal classes, comma-separated. |
 | `CLIPY_MONITOR_RATIO` | `0.5` | Picker size relative to the monitor. |
 
-In `auto` mode, clipy reads the focused Hyprland window after hiding: it
-uses Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If your terminal
-is not recognized, set `CLIPY_TERMINAL_CLASSES` to its Hyprland class (for
-example, `CLIPY_TERMINAL_CLASSES=MyTerminal,OtherTerminal`). You can force
-one shortcut with `CLIPY_PASTE_SHORTCUT`. If focus has not moved away from
-clipy, it only copies and does not send a paste shortcut.
+In `auto` mode, clipy remembers the focused Hyprland window before opening,
+restores focus to it after selection, then uses Ctrl-Shift-V for known
+terminals and Ctrl-V elsewhere. If your terminal is not recognized, set
+`CLIPY_TERMINAL_CLASSES` to its Hyprland class (for example,
+`CLIPY_TERMINAL_CLASSES=MyTerminal,OtherTerminal`). You can force one
+shortcut with `CLIPY_PASTE_SHORTCUT`. If the original window is gone or
+focus changes before paste, clipy only copies and does not send a shortcut.
 
 ## Development
 
@@ -71,6 +72,16 @@ npm run dev
 npm test
 cd src-tauri && cargo test
 ```
+
+For the manual Chromium image-paste regression, run from the project root:
+
+```sh
+dbus-run-session -- env CLIPY_TEST_WITH_APP=true \
+  tests/browser-image-paste.sh
+```
+
+It temporarily replaces and restores the clipboard; do not change it while
+the test runs.
 
 ## License
 
