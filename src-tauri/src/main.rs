@@ -62,6 +62,30 @@ fn decode(line: &str) -> Result<Vec<u8>, String> {
     run("cliphist", &["decode"], Some(line.as_bytes()))
 }
 
+fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {
+    // wl-copy forks to serve requests. Its daemon can keep inherited pipes
+    // open, so wait_with_output() would block until the clipboard changes.
+    let mut child = Command::new("wl-copy")
+        .args(["--type", mime])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("wl-copy: {error}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or("wl-copy: stdin unavailable")?
+        .write_all(bytes)
+        .map_err(|error| format!("wl-copy: {error}"))?;
+    let status = child.wait().map_err(|error| format!("wl-copy: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("wl-copy exited with {status}"))
+    }
+}
+
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -117,7 +141,7 @@ fn delete_entry(line: String) -> Result<(), String> {
 fn choose_entry(line: String, window: WebviewWindow) -> Result<(), String> {
     let bytes = decode(&line)?;
     let mime = image_type(&bytes).unwrap_or("text/plain;charset=utf-8");
-    run("wl-copy", &["--type", mime], Some(&bytes))?;
+    copy_to_clipboard(&bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
 
     if env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true" {
