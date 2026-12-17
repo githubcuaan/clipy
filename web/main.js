@@ -17,7 +17,13 @@ let selected = 0;
 let previewRequest = 0;
 
 function showError(reason) {
-  error.textContent = String(reason);
+  const message = String(reason);
+  // The entry was removed from cliphist after our list was loaded.
+  if (/id \d+ not found/.test(message)) {
+    refresh();
+    return;
+  }
+  error.textContent = message;
 }
 
 function draw() {
