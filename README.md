@@ -7,8 +7,9 @@
 
 Clipboard history picker for Wayland/Hyprland, now using Tauri instead of
 Kitty and fzf. Search history, preview text and images, delete entries, copy
-and auto-paste. Clipboard history remains in `cliphist`; existing entries
-are preserved.
+and auto-paste. Code previews are detected and colored with Tree-sitter
+(Rust, JavaScript, TypeScript, Python, JSON, Bash, HTML, CSS). Clipboard
+history remains in `cliphist`; existing entries are preserved.
 
 ## Requirements
 

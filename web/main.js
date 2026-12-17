@@ -1,5 +1,6 @@
 import { filterEntries } from "./search.mjs";
 import { navigationDirection } from "./keyboard.mjs";
+import { renderPreview } from "./preview.mjs";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -8,6 +9,7 @@ const items = document.querySelector("#items");
 const count = document.querySelector("#count");
 const empty = document.querySelector("#empty");
 const preview = document.querySelector("#preview-content");
+const language = document.querySelector("#language");
 const error = document.querySelector("#error");
 let entries = [];
 let filtered = [];
@@ -65,20 +67,14 @@ function updateSelection() {
   const item = filtered[selected];
   const request = ++previewRequest;
   preview.replaceChildren();
+  language.textContent = "";
   if (!item) {
     preview.textContent = "No entry selected.";
     return;
   }
   invoke("preview_entry", { line: item.line }).then((result) => {
     if (request !== previewRequest) return;
-    if (result.kind === "image") {
-      const image = document.createElement("img");
-      image.src = result.src;
-      image.alt = "Clipboard image";
-      preview.replaceChildren(image);
-    } else {
-      preview.textContent = result.content;
-    }
+    renderPreview(preview, language, result);
   }).catch((reason) => {
     if (request === previewRequest) showError(reason);
   });

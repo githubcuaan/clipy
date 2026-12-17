@@ -40,6 +40,15 @@ li:hover:not([aria-selected="true"]) { background: #202e39; }
 .delete:hover { color: #f3a49d; background: #483238; }
 .preview-content { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; color: #c7d7dc; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .preview-content img { display: block; max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
+.syntax-keyword, .syntax-operator { color: #cba6f7; }
+.syntax-function, .syntax-constructor { color: #89b4fa; }
+.syntax-type, .syntax-tag { color: #f9e2af; }
+.syntax-string { color: #a6e3a1; }
+.syntax-number, .syntax-constant { color: #fab387; }
+.syntax-comment { color: #889aa6; font-style: italic; }
+.syntax-property, .syntax-attribute { color: #94e2d5; }
+.syntax-variable, .syntax-module { color: #dce5e7; }
+.syntax-punctuation { color: #bac2de; }
 .empty { padding: 20px 10px; color: #9cabb5; }
 footer { gap: 20px; min-height: 43px; border-top: 1px solid #303b47; color: #889ba5; font-size: 11px; }
 #error { margin-left: auto; color: #f3a49d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

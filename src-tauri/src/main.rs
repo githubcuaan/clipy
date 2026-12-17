@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod highlight;
+
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use highlight::Token;
 use serde::Serialize;
 use std::{
     env,
@@ -21,8 +24,16 @@ struct Entry {
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 enum Preview {
-    Text { content: String },
-    Image { src: String },
+    Text {
+        content: String,
+    },
+    Image {
+        src: String,
+    },
+    Code {
+        language: &'static str,
+        tokens: Vec<Token>,
+    },
 }
 
 fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -102,6 +113,20 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+fn preview_bytes(bytes: &[u8]) -> Preview {
+    if let Some(mime) = image_type(bytes) {
+        Preview::Image {
+            src: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
+        }
+    } else {
+        let content: String = String::from_utf8_lossy(bytes).chars().take(2000).collect();
+        match highlight::highlight(&content) {
+            Some((language, tokens)) => Preview::Code { language, tokens },
+            None => Preview::Text { content },
+        }
+    }
+}
+
 #[tauri::command]
 fn list_entries() -> Result<Vec<Entry>, String> {
     let output = run("cliphist", &["list"], None)?;
@@ -120,15 +145,7 @@ fn list_entries() -> Result<Vec<Entry>, String> {
 #[tauri::command]
 fn preview_entry(line: String) -> Result<Preview, String> {
     let bytes = decode(&line)?;
-    if let Some(mime) = image_type(&bytes) {
-        Ok(Preview::Image {
-            src: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
-        })
-    } else {
-        Ok(Preview::Text {
-            content: String::from_utf8_lossy(&bytes).chars().take(2000).collect(),
-        })
-    }
+    Ok(preview_bytes(&bytes))
 }
 
 #[tauri::command]
@@ -227,5 +244,47 @@ mod tests {
         assert_eq!(image_type(b"GIF89arest"), Some("image/gif"));
         assert_eq!(image_type(b"RIFFabcdWEBPrest"), Some("image/webp"));
         assert_eq!(image_type(b"hello"), None);
+    }
+
+    #[test]
+    fn code_preview_is_recognized_and_colored() {
+        let preview = preview_bytes(b"fn main() { println!(\"hello\"); }");
+        let value = serde_json::to_value(preview).unwrap();
+        assert_eq!(value["kind"], "code");
+        assert!(value["tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|token| token["kind"] == "keyword" && token["text"] == "fn"));
+    }
+
+    #[test]
+    fn code_detection_handles_common_snippets_without_coloring_prose() {
+        for snippet in [
+            "const value = 42;",
+            "interface User { name: string }",
+            "def greet(name):\n    print(name)",
+            "{\"name\": \"clipy\"}",
+            "#!/bin/bash\necho hello",
+            "<div>hello</div>",
+            ".card { color: red; }",
+        ] {
+            let value = serde_json::to_value(preview_bytes(snippet.as_bytes())).unwrap();
+            assert_eq!(value["kind"], "code", "{snippet}");
+        }
+        let value = serde_json::to_value(preview_bytes(b"Please call me tomorrow.")).unwrap();
+        assert_eq!(value["kind"], "text");
+    }
+
+    #[test]
+    fn code_tokens_preserve_original_content_without_html() {
+        let snippet = "<div onclick=\"alert('x')\">&</div>";
+        let value = serde_json::to_value(preview_bytes(snippet.as_bytes())).unwrap();
+        let tokens = value["tokens"].as_array().unwrap();
+        let joined: String = tokens
+            .iter()
+            .map(|token| token["text"].as_str().unwrap())
+            .collect();
+        assert_eq!(joined, snippet);
     }
 }
