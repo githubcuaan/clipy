@@ -38,7 +38,8 @@ function draw() {
     label.textContent = item.label;
     button.append(icon, label);
     button.addEventListener("click", () => choose(item));
-    row.addEventListener("mouseenter", () => {
+    row.addEventListener("pointermove", () => {
+      if (selected === index) return;
       selected = index;
       updateSelection();
     });
@@ -80,11 +81,12 @@ function updateSelection() {
   });
 }
 
-async function refresh() {
+async function refresh(resetScroll = false) {
   error.textContent = "";
   try {
     entries = await invoke("list_entries");
     draw();
+    if (resetScroll) items.scrollTop = 0;
   } catch (reason) {
     showError(reason);
   }
@@ -125,7 +127,9 @@ document.querySelector("#close").addEventListener("click", () => invoke("hide_wi
 listen("clipy-opened", () => {
   query.value = "";
   selected = 0;
+  items.scrollTop = 0;
+  updateSelection();
   query.focus();
-  refresh();
+  refresh(true);
 });
 refresh();
