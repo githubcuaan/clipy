@@ -97,6 +97,71 @@ fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {
     }
 }
 
+const CTRL_V: &[&str] = &["-M", "ctrl", "v", "-m", "ctrl"];
+const CTRL_SHIFT_V: &[&str] = &[
+    "-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl",
+];
+
+fn paste_args(class: &str, extra_terminals: &str, shortcut: &str) -> &'static [&'static str] {
+    let terminal = [
+        "kitty",
+        "alacritty",
+        "io.alacritty.alacritty",
+        "foot",
+        "footclient",
+        "wezterm",
+        "org.wezfurlong.wezterm",
+        "ghostty",
+        "com.mitchellh.ghostty",
+        "org.gnome.terminal",
+        "gnome-terminal",
+        "konsole",
+        "org.kde.konsole",
+        "xfce4-terminal",
+        "tilix",
+        "terminator",
+        "xterm",
+        "st",
+        "urxvt",
+        "rio",
+        "com.system76.cosmicterm",
+        "blackbox",
+    ]
+    .iter()
+    .any(|name| class.eq_ignore_ascii_case(name))
+        || extra_terminals
+            .split(',')
+            .any(|name| !name.trim().is_empty() && class.eq_ignore_ascii_case(name.trim()));
+
+    match shortcut {
+        "ctrl-v" => CTRL_V,
+        "ctrl-shift-v" => CTRL_SHIFT_V,
+        _ if terminal => CTRL_SHIFT_V,
+        _ => CTRL_V,
+    }
+}
+
+fn target_class_from_json(output: &[u8], own_pid: u32) -> Option<String> {
+    let window: serde_json::Value = serde_json::from_slice(output).ok()?;
+    if window["pid"].as_u64()? == u64::from(own_pid) {
+        return None;
+    }
+    let class = window["class"].as_str()?.trim();
+    (!class.is_empty()).then(|| class.to_owned())
+}
+
+fn active_target_class(own_pid: u32) -> Option<String> {
+    for _ in 0..6 {
+        if let Ok(output) = run("hyprctl", &["activewindow", "-j"], None) {
+            if let Some(class) = target_class_from_json(&output, own_pid) {
+                return Some(class);
+            }
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -169,13 +234,11 @@ fn choose_entry(line: String, window: WebviewWindow) -> Result<(), String> {
             .unwrap_or(0.5);
         thread::spawn(move || {
             thread::sleep(Duration::from_secs_f64(delay));
-            let _ = run(
-                "wtype",
-                &[
-                    "-M", "ctrl", "-M", "shift", "v", "-m", "shift", "-m", "ctrl",
-                ],
-                None,
-            );
+            if let Some(class) = active_target_class(std::process::id()) {
+                let terminals = env::var("CLIPY_TERMINAL_CLASSES").unwrap_or_default();
+                let shortcut = env::var("CLIPY_PASTE_SHORTCUT").unwrap_or_else(|_| "auto".into());
+                let _ = run("wtype", paste_args(&class, &terminals, &shortcut), None);
+            }
         });
     }
     Ok(())
@@ -286,5 +349,30 @@ mod tests {
             .map(|token| token["text"].as_str().unwrap())
             .collect();
         assert_eq!(joined, snippet);
+    }
+
+    #[test]
+    fn paste_shortcut_depends_on_target_application() {
+        assert_eq!(paste_args("firefox", "", "auto"), CTRL_V);
+        assert_eq!(paste_args("kitty", "", "auto"), CTRL_SHIFT_V);
+        assert_eq!(
+            paste_args("com.example.Terminal", "com.example.Terminal", "auto"),
+            CTRL_SHIFT_V
+        );
+        assert_eq!(paste_args("kitty", "", "ctrl-v"), CTRL_V);
+        assert_eq!(paste_args("firefox", "", "ctrl-shift-v"), CTRL_SHIFT_V);
+    }
+
+    #[test]
+    fn skips_paste_until_focus_leaves_clipy() {
+        assert_eq!(
+            target_class_from_json(br#"{"pid":42,"class":"clipy"}"#, 42),
+            None
+        );
+        assert_eq!(
+            target_class_from_json(br#"{"pid":99,"class":"firefox"}"#, 42),
+            Some("firefox".to_owned())
+        );
+        assert_eq!(target_class_from_json(br#"{"class":"firefox"}"#, 42), None);
     }
 }

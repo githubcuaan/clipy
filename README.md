@@ -51,12 +51,17 @@ also copies it. Opening clipy again refreshes the list.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CLIPY_AUTOPASTE` | `true` | Set to `false` to only copy. |
-| `CLIPY_AUTOPASTE_DELAY` | `0.5` | Seconds before Ctrl-Shift-V (0–30). |
+| `CLIPY_AUTOPASTE_DELAY` | `0.5` | Seconds before paste (0–30). |
+| `CLIPY_PASTE_SHORTCUT` | `auto` | `auto`, `ctrl-v` or `ctrl-shift-v`. |
+| `CLIPY_TERMINAL_CLASSES` | empty | Extra terminal classes, comma-separated. |
 | `CLIPY_MONITOR_RATIO` | `0.5` | Picker size relative to the monitor. |
 
-The Wayland compositor must return focus to the previous application when
-clipy hides for auto-paste to work. If the target application uses Ctrl-V
-instead, disable auto-paste and paste manually.
+In `auto` mode, clipy reads the focused Hyprland window after hiding: it
+uses Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If your terminal
+is not recognized, set `CLIPY_TERMINAL_CLASSES` to its Hyprland class (for
+example, `CLIPY_TERMINAL_CLASSES=MyTerminal,OtherTerminal`). You can force
+one shortcut with `CLIPY_PASTE_SHORTCUT`. If focus has not moved away from
+clipy, it only copies and does not send a paste shortcut.
 
 ## Development
 

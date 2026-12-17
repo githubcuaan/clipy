@@ -30,6 +30,14 @@ cat > "$TMP/wtype" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" > "$CLIPY_TEST_PASTE"
 EOF
+cat > "$TMP/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = activewindow ] && [ "${2:-}" = -j ]; then
+  printf '{"class":"%s","pid":123456789}\n' "$CLIPY_TEST_TARGET_CLASS"
+else
+  exec /usr/bin/hyprctl "$@"
+fi
+EOF
 if [ "${CLIPY_TEST_REAL_COPY:-false}" = true ]; then
   cat > "$TMP/wl-copy" <<'EOF'
 #!/usr/bin/env bash
@@ -42,10 +50,11 @@ else
 cat > "$CLIPY_TEST_COPY"
 EOF
 fi
-chmod +x "$TMP/cliphist" "$TMP/wl-copy" "$TMP/wtype"
+chmod +x "$TMP/cliphist" "$TMP/wl-copy" "$TMP/wtype" "$TMP/hyprctl"
 
 PATH="$TMP:$PATH" CLIPY_AUTOPASTE=true CLIPY_TEST_COPY="$TMP/copied" \
   CLIPY_TEST_PASTE="$TMP/pasted" \
+  CLIPY_TEST_TARGET_CLASS="${CLIPY_TEST_TARGET_CLASS:-kitty}" \
   "$BIN" >"$TMP/stdout" 2>"$TMP/stderr" &
 PID=$!
 for _ in {1..40}; do
@@ -92,6 +101,15 @@ sleep 1
 if [ ! -f "$TMP/pasted" ]; then
   cat "$TMP/stderr" >&2
   echo "auto-paste did not run" >&2
+  exit 1
+fi
+if [ "${CLIPY_TEST_TARGET_CLASS:-kitty}" = firefox ]; then
+  expected="-M ctrl v -m ctrl"
+else
+  expected="-M ctrl -M shift v -m shift -m ctrl"
+fi
+if [ "$(cat "$TMP/pasted")" != "$expected" ]; then
+  echo "Wrong paste shortcut: $(cat "$TMP/pasted") (expected $expected)" >&2
   exit 1
 fi
 echo "Enter copied, triggered paste, and clipy stayed running"
