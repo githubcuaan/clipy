@@ -43,9 +43,9 @@ clipy            # show/hide the picker
 clipy --version  # print version
 ```
 
-Type to fuzzy-search, use ↑/↓ to navigate, Enter to copy and paste, Ctrl-D
-or × to delete, and Escape to hide. Clicking an entry also copies it. Opening
-clipy again refreshes the list.
+Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Enter to copy
+and paste, Ctrl-D or × to delete, and Escape to hide. Clicking an entry
+also copies it. Opening clipy again refreshes the list.
 
 | Variable | Default | Description |
 | --- | --- | --- |

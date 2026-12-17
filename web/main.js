@@ -1,4 +1,5 @@
 import { filterEntries } from "./search.mjs";
+import { navigationDirection } from "./keyboard.mjs";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -110,9 +111,9 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
     event.preventDefault();
     invoke("hide_window").catch(showError);
-  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+  } else if (navigationDirection(event) !== 0) {
     event.preventDefault();
-    selected = Math.max(0, Math.min(filtered.length - 1, selected + (event.key === "ArrowDown" ? 1 : -1)));
+    selected = Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event)));
     updateSelection();
     items.children[selected]?.scrollIntoView({ block: "nearest" });
   } else if (event.key === "Enter") {
