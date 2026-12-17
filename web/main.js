@@ -1,0 +1,134 @@
+import { filterEntries } from "./search.mjs";
+
+const { invoke } = window.__TAURI__.core;
+const { listen } = window.__TAURI__.event;
+const query = document.querySelector("#query");
+const items = document.querySelector("#items");
+const count = document.querySelector("#count");
+const empty = document.querySelector("#empty");
+const preview = document.querySelector("#preview-content");
+const error = document.querySelector("#error");
+let entries = [];
+let filtered = [];
+let selected = 0;
+let previewRequest = 0;
+
+function showError(reason) {
+  error.textContent = String(reason);
+}
+
+function draw() {
+  filtered = filterEntries(entries, query.value);
+  selected = Math.min(selected, Math.max(0, filtered.length - 1));
+  count.textContent = filtered.length;
+  empty.hidden = filtered.length !== 0;
+  items.replaceChildren(...filtered.map((item, index) => {
+    const row = document.createElement("li");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(index === selected));
+    const button = document.createElement("button");
+    button.className = "entry";
+    const icon = document.createElement("span");
+    icon.className = "entry-icon";
+    icon.textContent = item.label.startsWith("[[ binary data") ? "▧" : "≡";
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    button.append(icon, label);
+    button.addEventListener("click", () => choose(item));
+    row.addEventListener("mouseenter", () => {
+      selected = index;
+      updateSelection();
+    });
+    const remove = document.createElement("button");
+    remove.className = "delete";
+    remove.textContent = "×";
+    remove.setAttribute("aria-label", `Delete ${item.label}`);
+    remove.addEventListener("click", async () => {
+      try {
+        await invoke("delete_entry", { line: item.line });
+        await refresh();
+      } catch (reason) {
+        showError(reason);
+      }
+    });
+    row.append(button, remove);
+    return row;
+  }));
+  updateSelection();
+}
+
+function updateSelection() {
+  for (const [index, row] of [...items.children].entries()) {
+    row.setAttribute("aria-selected", String(index === selected));
+  }
+  const item = filtered[selected];
+  const request = ++previewRequest;
+  preview.replaceChildren();
+  if (!item) {
+    preview.textContent = "No entry selected.";
+    return;
+  }
+  invoke("preview_entry", { line: item.line }).then((result) => {
+    if (request !== previewRequest) return;
+    if (result.kind === "image") {
+      const image = document.createElement("img");
+      image.src = result.src;
+      image.alt = "Clipboard image";
+      preview.replaceChildren(image);
+    } else {
+      preview.textContent = result.content;
+    }
+  }).catch((reason) => {
+    if (request === previewRequest) showError(reason);
+  });
+}
+
+async function refresh() {
+  error.textContent = "";
+  try {
+    entries = await invoke("list_entries");
+    draw();
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+async function choose(item) {
+  if (!item) return;
+  try {
+    await invoke("choose_entry", { line: item.line });
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+query.addEventListener("input", () => {
+  selected = 0;
+  draw();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    invoke("hide_window").catch(showError);
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    selected = Math.max(0, Math.min(filtered.length - 1, selected + (event.key === "ArrowDown" ? 1 : -1)));
+    updateSelection();
+    items.children[selected]?.scrollIntoView({ block: "nearest" });
+  } else if (event.key === "Enter") {
+    event.preventDefault();
+    choose(filtered[selected]);
+  } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
+    event.preventDefault();
+    const item = filtered[selected];
+    if (item) invoke("delete_entry", { line: item.line }).then(refresh).catch(showError);
+  }
+});
+document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
+listen("clipy-opened", () => {
+  query.value = "";
+  selected = 0;
+  query.focus();
+  refresh();
+});
+refresh();
