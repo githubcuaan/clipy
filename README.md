@@ -30,6 +30,8 @@ cd clipy
 ```
 
 Installs `clipy` to `~/.local/bin`. Override with `PREFIX=/usr ./install.sh`.
+An update stops the running clipy instance so the next launch uses the new
+binary.
 To also copy `examples/hyprland.lua` and add `require("clipy")` to
 `~/.config/hypr/hyprland.lua`, use `./install.sh --install-config`, then run
 `hyprctl reload`. Or add `bind = SUPER, V, exec, clipy` to a normal

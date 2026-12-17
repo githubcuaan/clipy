@@ -5,6 +5,19 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN_DIR="$PREFIX/bin"
 
+stop_old_clipy() {
+  local installed_path running_path pid
+  installed_path="$(readlink -f "$BIN_DIR/clipy")"
+  while IFS= read -r pid; do
+    running_path="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    if [ "$running_path" = "$installed_path" ] ||
+       [ "$running_path" = "$installed_path (deleted)" ]; then
+      kill -TERM "$pid" 2>/dev/null || true
+      echo "Stopped running clipy ($pid) so the next launch uses the new version."
+    fi
+  done < <(pgrep -u "$(id -u)" -x clipy || true)
+}
+
 install_clipy() {
   cd "$SCRIPT_DIR"
   npm install
@@ -15,6 +28,7 @@ install_clipy() {
     rm "$BIN_DIR/clipy"
   fi
   install -m 755 "$SCRIPT_DIR/src-tauri/target/release/clipy" "$BIN_DIR/clipy"
+  stop_old_clipy
   echo "Installed $BIN_DIR/clipy"
   echo "Set keybind: exec $BIN_DIR/clipy"
 }
