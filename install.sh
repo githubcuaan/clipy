@@ -3,22 +3,33 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 PREFIX="${PREFIX:-$HOME/.local}"
-SHARE_DIR="$PREFIX/share/clipy"
 BIN_DIR="$PREFIX/bin"
 
+stop_old_clipy() {
+  local installed_path running_path pid
+  installed_path="$(readlink -f "$BIN_DIR/clipy")"
+  while IFS= read -r pid; do
+    running_path="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+    if [ "$running_path" = "$installed_path" ] ||
+       [ "$running_path" = "$installed_path (deleted)" ]; then
+      kill -TERM "$pid" 2>/dev/null || true
+      echo "Stopped running clipy ($pid) so the next launch uses the new version."
+    fi
+  done < <(pgrep -u "$(id -u)" -x clipy || true)
+}
+
 install_clipy() {
-  mkdir -p "$SHARE_DIR/lib/backends" "$BIN_DIR"
-
-  cp "$SCRIPT_DIR/src/clipy.sh" "$SCRIPT_DIR/src/clipy-preview.sh" \
-     "$SCRIPT_DIR/src/clipy-launch.sh" "$SCRIPT_DIR/src/clipy-toggle.sh" \
-     "$SCRIPT_DIR/src/backend.sh" "$SCRIPT_DIR/src/autopaste.sh" "$SHARE_DIR/"
-  cp -r "$SCRIPT_DIR/src/backends" "$SHARE_DIR/"
-  ln -sf "$SHARE_DIR/clipy-toggle.sh" "$BIN_DIR/clipy"
-
-  echo "Installed to $SHARE_DIR"
-  echo "Symlink: $BIN_DIR/clipy -> $SHARE_DIR/clipy-toggle.sh"
-  echo ""
-  echo "Make sure $BIN_DIR is in your PATH."
+  cd "$SCRIPT_DIR"
+  npm install
+  npm run build
+  mkdir -p "$BIN_DIR"
+  # Replace the legacy script symlink without writing through it.
+  if [ -L "$BIN_DIR/clipy" ]; then
+    rm "$BIN_DIR/clipy"
+  fi
+  install -m 755 "$SCRIPT_DIR/src-tauri/target/release/clipy" "$BIN_DIR/clipy"
+  stop_old_clipy
+  echo "Installed $BIN_DIR/clipy"
   echo "Set keybind: exec $BIN_DIR/clipy"
 }
 
@@ -26,43 +37,25 @@ install_config() {
   local hypr_dir="$HOME/.config/hypr"
   local hypr_conf="$hypr_dir/hyprland.lua"
   local clipy_conf="$hypr_dir/clipy.lua"
-  local example_conf="$SCRIPT_DIR/examples/hyprland.lua"
-
-  if [ ! -f "$example_conf" ]; then
-    echo "Error: $example_conf not found" >&2
-    exit 1
-  fi
-
   mkdir -p "$hypr_dir"
-  cp "$example_conf" "$clipy_conf"
-  echo "Copied config → $clipy_conf"
+  cp "$SCRIPT_DIR/examples/hyprland.lua" "$clipy_conf"
+  echo "Copied config to $clipy_conf"
 
   if [ ! -f "$hypr_conf" ]; then
-    echo "Warning: $hypr_conf not found. Skipping source injection." >&2
+    echo "Warning: $hypr_conf not found; add require(\"clipy\") manually." >&2
     return
   fi
-
-  if grep -q 'require("clipy")' "$hypr_conf"; then
-    echo "Source line already present in $hypr_conf. Skipping."
-    return
-  fi
-
-  cat >> "$hypr_conf" <<'EOF'
+  if ! grep -q 'require("clipy")' "$hypr_conf"; then
+    cat >> "$hypr_conf" <<'EOF'
 
 -- clipy
 require("clipy")
 EOF
-  echo "Added 'source = ~/.config/hypr/clipy.lua' → $hypr_conf"
-  echo "Run 'hyprctl reload' to apply."
+  fi
+  echo "Run hyprctl reload to apply."
 }
 
-case "${1:-}" in
-  --install-config)
-    install_clipy
-    echo ""
-    install_config
-    ;;
-  *)
-    install_clipy
-    ;;
-esac
+install_clipy
+if [ "${1:-}" = "--install-config" ]; then
+  install_config
+fi

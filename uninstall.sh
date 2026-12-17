@@ -2,43 +2,23 @@
 set -euo pipefail
 
 PREFIX="${PREFIX:-$HOME/.local}"
-SHARE_DIR="$PREFIX/share/clipy"
-BIN_DIR="$PREFIX/bin"
+BIN="$PREFIX/bin/clipy"
 HYPR_DIR="$HOME/.config/hypr"
-HYPR_CONF="$HYPR_DIR/hyprland.conf"
-CLIPY_CONF="$HYPR_DIR/clipy.conf"
 
-echo "=== Uninstalling clipy ==="
-
-removed_any=false
-
-if [ -L "$BIN_DIR/clipy" ]; then
-  rm -v "$BIN_DIR/clipy"
-  removed_any=true
+if [ -e "$BIN" ] || [ -L "$BIN" ]; then
+  rm "$BIN"
+  echo "Removed $BIN"
 fi
 
-if [ -d "$SHARE_DIR" ]; then
-  rm -rfv "$SHARE_DIR"
-  removed_any=true
+# Clean up files from older script-based installations too.
+if [ -d "$PREFIX/share/clipy" ]; then
+  rm -r "$PREFIX/share/clipy"
 fi
 
-if [ -f "$CLIPY_CONF" ]; then
-  rm -v "$CLIPY_CONF"
-  removed_any=true
-fi
-
-if [ -f "$HYPR_CONF" ]; then
-  if grep -q 'clipy\.conf' "$HYPR_CONF" || grep -q '^# clipy$' "$HYPR_CONF"; then
-    sed -i '/clipy\.conf/d' "$HYPR_CONF"
-    sed -i '/^# clipy$/d' "$HYPR_CONF"
-    echo "Removed clipy config lines from $HYPR_CONF"
-    removed_any=true
+if [ -f "$HYPR_DIR/clipy.lua" ]; then
+  rm "$HYPR_DIR/clipy.lua"
+  if [ -f "$HYPR_DIR/hyprland.lua" ]; then
+    sed -i '/^-- clipy$/d; /^require("clipy")$/d' "$HYPR_DIR/hyprland.lua"
   fi
 fi
-
-if [ "$removed_any" = false ]; then
-  echo "Nothing to uninstall."
-else
-  echo ""
-  echo "clipy uninstalled."
-fi
+echo "clipy uninstalled."

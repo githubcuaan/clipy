@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Clipboard · clipy</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script src="./main.js" type="module"></script>
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <div class="brand"><span class="brand-icon">▣</span> clipy <span class="dim">/ clipboard</span></div>
+        <button id="close" class="icon-button" aria-label="Close">×</button>
+      </header>
+      <div class="search">
+        <span aria-hidden="true">⌕</span>
+        <input id="query" type="search" placeholder="Search clipboard history…" autocomplete="off" autofocus />
+        <kbd>esc</kbd>
+      </div>
+      <div class="body">
+        <section class="results" aria-label="Clipboard history">
+          <div class="section-title">HISTORY <span id="count"></span></div>
+          <ul id="items" role="listbox" aria-label="Entries"></ul>
+          <p id="empty" class="empty" hidden>No clipboard entries found.</p>
+        </section>
+        <section class="preview" aria-label="Preview">
+          <div class="section-title">PREVIEW <span id="language"></span></div>
+          <div id="preview-content" class="preview-content">Select an entry to preview it.</div>
+        </section>
+      </div>
+      <footer>
+        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>ctrl</kbd>+<kbd>p</kbd><kbd>n</kbd> navigate</span>
+        <span><kbd>enter</kbd> copy &amp; paste</span>
+        <span><kbd>ctrl</kbd> + <kbd>d</kbd> delete</span>
+        <span id="error" role="alert"></span>
+      </footer>
+    </main>
+  </body>
+</html>
