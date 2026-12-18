@@ -11,8 +11,8 @@ test("scheme colors become CSS variables", () => {
   const node = root();
   applyScheme(node, { surface: "0a0f0f", primary: "9bd0cf", error: "fa746f" });
   assert.equal(node.values["--bg"], "#0a0f0f");
-  assert.equal(node.values["--amber"], "#9bd0cf");
-  assert.equal(node.values["--amber-soft"], "rgba(155, 208, 207, 0.14)");
+  assert.equal(node.values["--accent"], "#9bd0cf");
+  assert.equal(node.values["--accent-soft"], "rgba(155, 208, 207, 0.14)");
   assert.equal(node.values["--danger-soft"], "rgba(250, 116, 111, 0.12)");
   assert.equal(node.values["--text"], undefined);
 });

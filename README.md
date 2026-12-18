@@ -8,7 +8,8 @@
 Clipboard history picker for Wayland/Hyprland, now using Tauri instead of
 Kitty and fzf. Search history, preview text and images, delete entries, copy
 and auto-paste. Code previews are detected and colored with Tree-sitter
-(Rust, JavaScript, TypeScript, Python, JSON, Bash, HTML, CSS). Clipboard
+(Rust, JavaScript, TypeScript, Python, JSON, Bash, HTML, CSS, PHP, Java,
+Markdown, Go, C, C++, YAML, TOML, Lua, SQL). Clipboard
 history remains in `cliphist`; existing entries are preserved.
 
 ## Requirements
@@ -50,21 +51,33 @@ Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Enter to copy
 and paste, Ctrl-D or × to delete, and Escape to hide. Clicking an entry
 also copies it. Opening clipy again refreshes the list.
 
-| Variable | Default | Description |
-| --- | --- | --- |
-| `CLIPY_AUTOPASTE` | `true` | Set to `false` to only copy. |
-| `CLIPY_AUTOPASTE_DELAY` | `0.5` | Seconds before paste (0–30). |
-| `CLIPY_PASTE_SHORTCUT` | `auto` | `auto`, `ctrl-v` or `ctrl-shift-v`. |
-| `CLIPY_TERMINAL_CLASSES` | empty | Extra terminal classes, comma-separated. |
-| `CLIPY_MONITOR_RATIO` | `0.5` | Picker size relative to the monitor. |
+clipy remembers the focused Hyprland window before opening, restores focus
+to it after selection, then sends the paste shortcut. In `auto` mode that is
+Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If the original window
+is gone or focus changes before paste, clipy only copies and does not send a
+shortcut.
 
-In `auto` mode, clipy remembers the focused Hyprland window before opening,
-restores focus to it after selection, then uses Ctrl-Shift-V for known
-terminals and Ctrl-V elsewhere. If your terminal is not recognized, set
-`CLIPY_TERMINAL_CLASSES` to its Hyprland class (for example,
-`CLIPY_TERMINAL_CLASSES=MyTerminal,OtherTerminal`). You can force one
-shortcut with `CLIPY_PASTE_SHORTCUT`. If the original window is gone or
-focus changes before paste, clipy only copies and does not send a shortcut.
+## Configuration
+
+clipy reads `~/.config/clipy/config.toml` (`$XDG_CONFIG_HOME/clipy/config.toml`,
+or the path in `CLIPY_CONFIG`). Every key is optional. The file is reread each
+time the picker opens, so changes apply without restarting clipy. Problems in
+the file are shown in a banner under the search bar; clipy uses the defaults
+for anything it cannot read. See [`examples/config.toml`](examples/config.toml)
+for a commented copy.
+
+| Key | Default | Environment override | Description |
+| --- | --- | --- | --- |
+| `paste.autopaste` | `true` | `CLIPY_AUTOPASTE` | `false` only copies. |
+| `paste.delay` | `0.5` | `CLIPY_AUTOPASTE_DELAY` | Seconds before paste (0–30). |
+| `paste.shortcut` | `"auto"` | `CLIPY_PASTE_SHORTCUT` | `"auto"`, `"ctrl-v"` or `"ctrl-shift-v"`. |
+| `paste.terminal_classes` | `[]` | `CLIPY_TERMINAL_CLASSES` | Extra terminal classes (comma-separated in the variable). |
+| `window.monitor_ratio` | `0.5` | `CLIPY_MONITOR_RATIO` | Picker size relative to the monitor. |
+| `theme.scheme_file` | `$XDG_STATE_HOME/caelestia/scheme.json` | `CLIPY_SCHEME_FILE` | Caelestia scheme for the app colours. |
+
+An environment variable, when set, wins over the file. If your terminal is not
+recognized, add its Hyprland class (from `hyprctl activewindow`) to
+`paste.terminal_classes`.
 
 ## Development
 

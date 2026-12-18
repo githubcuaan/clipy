@@ -249,6 +249,14 @@ mod tests {
     }
 
     #[test]
+    fn example_config_parses_and_matches_the_defaults() {
+        let home = [("HOME", "/home/me")];
+        let example = resolve_with(Some(include_str!("../../examples/config.toml")), &home);
+        assert!(example.errors.is_empty(), "{:?}", example.errors);
+        assert_eq!(example.config, resolve_with(None, &home).config);
+    }
+
+    #[test]
     fn file_values_are_used() {
         let text = r#"
             [paste]

@@ -10,13 +10,13 @@ const VARIABLES = {
   "--text-soft": "onSurfaceVariant",
   "--dim": "onSurfaceVariant",
   "--faint": "outline",
-  "--amber": "primary",
+  "--accent": "primary",
   "--danger": "error",
 };
 
 // CSS variable -> [scheme color, alpha] for translucent tints.
 const TINTS = {
-  "--amber-soft": ["primary", 0.14],
+  "--accent-soft": ["primary", 0.14],
   "--danger-soft": ["error", 0.12],
 };
 
