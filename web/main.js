@@ -24,6 +24,10 @@ let pinned = [];
 let filtered = [];
 // The <li> of each filtered entry, by index. Section headers are not in here.
 let rows = [];
+// Entries marked with Tab, in the order they were marked. Kept while the
+// search changes; cleared when the picker reopens.
+let marked = [];
+let pasteInfo = null;
 let selected = 0;
 let previewRequest = 0;
 let previewTimer;
@@ -51,6 +55,14 @@ function showError(reason) {
   error.textContent = message;
 }
 
+function isMarked(item) {
+  return marked.some((entry) => identity(entry) === identity(item));
+}
+
+function rowClass(item) {
+  return [item.pin ? "pinned" : "", isMarked(item) ? "marked" : ""].filter(Boolean).join(" ");
+}
+
 function sectionHeader(title) {
   const header = document.createElement("li");
   header.className = "section";
@@ -66,14 +78,15 @@ function draw(keep = null) {
   const kept = keep ? filtered.findIndex((item) => identity(item) === keep) : -1;
   if (kept >= 0) selected = kept;
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
-  const total = pinned.length + history.length;
-  const { kind } = parseQuery(query.value);
-  count.textContent = `${filtered.length} / ${total}${kind ? ` · ${kind}` : ""}`;
+  // Marks on entries that no longer exist (deleted, unpinned) are dropped.
+  const listed = new Set([...pinned, ...history].map(identity));
+  marked = marked.filter((item) => listed.has(identity(item)));
+  showCount();
   empty.hidden = filtered.length !== 0;
   highlighted = null;
   rows = filtered.map((item, index) => {
     const row = document.createElement("li");
-    if (item.pin) row.className = "pinned";
+    row.className = rowClass(item);
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", "false");
     const button = document.createElement("button");
@@ -131,6 +144,30 @@ async function togglePin(item) {
     await refresh(false, item.pin ? null : identity(item));
   } catch (reason) {
     showError(reason);
+  }
+}
+
+function showCount() {
+  const total = pinned.length + history.length;
+  const { kind } = parseQuery(query.value);
+  count.textContent = `${filtered.length} / ${total}${kind ? ` · ${kind}` : ""}`
+    + (marked.length ? ` · ${marked.length} marked` : "");
+}
+
+// Tab: mark or unmark the selected entry, then move on like fzf.
+function toggleMark(step) {
+  const item = filtered[selected];
+  if (!item) return;
+  marked = isMarked(item)
+    ? marked.filter((entry) => identity(entry) !== identity(item))
+    : [...marked, item];
+  rows[selected].className = rowClass(item);
+  showCount();
+  showPasteBar();
+  const next = Math.max(0, Math.min(filtered.length - 1, selected + step));
+  if (next !== selected) {
+    moveSelection(next);
+    highlighted?.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -207,13 +244,21 @@ async function refreshConfigErrors() {
   configError.hidden = list.length === 0;
 }
 
+function showPasteBar() {
+  if (!pasteInfo) return;
+  const armed = Boolean(pasteInfo.class) && pasteInfo.autopaste;
+  const what = marked.length ? `${marked.length} entries` : "";
+  pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
+  pasteTarget.textContent = armed
+    ? `Paste ${what ? `${what} ` : ""}into ${pasteInfo.class}`
+    : `Copy ${what ? `${what} ` : ""}to clipboard`;
+  pasteKeys.replaceChildren(...(armed ? pasteInfo.keys : []).map(key));
+}
+
 async function refreshPasteInfo() {
   try {
-    const info = await invoke("paste_info");
-    const armed = Boolean(info.class) && info.autopaste;
-    pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
-    pasteTarget.textContent = armed ? `Paste into ${info.class}` : "Copy to clipboard";
-    pasteKeys.replaceChildren(...(armed ? info.keys : []).map(key));
+    pasteInfo = await invoke("paste_info");
+    showPasteBar();
   } catch (reason) {
     showError(reason);
   }
@@ -245,6 +290,17 @@ async function choose(item, mode = "paste") {
   }
 }
 
+// Enter with marked entries: copy them joined line by line, in marking order.
+async function chooseMarked(mode) {
+  try {
+    await invoke("choose_entries", { entries: marked.map(source), mode });
+    marked = [];
+    draw();
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
 query.addEventListener("input", () => {
   selected = 0;
   draw();
@@ -260,9 +316,13 @@ document.addEventListener("keydown", (event) => {
   } else if (quickPickIndex(event) >= 0) {
     event.preventDefault();
     choose(filtered[quickPickIndex(event)]);
+  } else if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    toggleMark(event.shiftKey ? -1 : 1);
   } else if (event.key === "Enter" && chooseMode(event)) {
     event.preventDefault();
-    choose(filtered[selected], chooseMode(event));
+    if (marked.length) chooseMarked(chooseMode(event));
+    else choose(filtered[selected], chooseMode(event));
   } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
     deleteEntry(filtered[selected]);
@@ -277,6 +337,7 @@ document.addEventListener("keyup", (event) => {
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
 listen("clipy-opened", () => {
+  marked = [];
   query.value = "";
   selected = 0;
   items.scrollTop = 0;

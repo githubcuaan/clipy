@@ -199,6 +199,19 @@ li.section:hover {
 li.pinned .entry-icon {
   color: var(--accent);
 }
+/* Entries marked with Tab */
+li.marked {
+  background: var(--accent-soft);
+}
+/* The kind icon turns into a check mark */
+li.marked .entry-icon {
+  color: var(--accent);
+  font-size: 0;
+}
+li.marked .entry-icon::before {
+  content: "✓";
+  font-size: 13px;
+}
 li[aria-selected="true"] {
   background: var(--row);
 }
@@ -390,12 +403,17 @@ footer {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 22px;
+  gap: 14px;
   height: 44px;
   padding: 0 24px;
+  overflow: hidden;
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 11px;
+}
+.hint {
+  flex: none;
+  white-space: nowrap;
 }
 .hint kbd {
   margin-right: 6px;

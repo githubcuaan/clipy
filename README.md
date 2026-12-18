@@ -61,8 +61,14 @@ line counts as text, and copied Markdown counts as text.
 | Shift-Enter | Paste as plain text: HTML entries lose their markup. |
 | Alt-Enter | Copy only, without pasting. |
 | Alt-1 … Alt-9 | Copy and paste the numbered row. |
+| Tab / Shift-Tab | Mark or unmark the entry and move down / up. |
 | Ctrl-S | Pin the entry to the top, or unpin it. |
 | Ctrl-D or × | Delete the entry; on a pinned entry, unpin it. |
+
+With entries marked, Enter (and Shift-Enter, Alt-Enter) copies all of them
+joined one per line, in the order they were marked, then pastes once. Images
+cannot be combined. Marks stay while you change the search and are cleared
+when the picker opens again.
 
 Pinned entries are listed above the history and are stored with their content
 in `~/.local/share/clipy/pins.json` (`$XDG_DATA_HOME/clipy/pins.json`), so

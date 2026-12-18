@@ -87,6 +87,34 @@ enum ChooseMode {
     Copy,
 }
 
+/// One entry of a multi-selection, as the frontend sends it.
+#[derive(Deserialize)]
+struct SourceArgs {
+    line: Option<String>,
+    pin: Option<String>,
+}
+
+/// Join several text entries, one per line, in the order they were marked.
+/// Images and other binary data cannot be joined into text, so they are refused.
+fn combined_text(parts: Vec<Vec<u8>>, mode: ChooseMode) -> Result<Vec<u8>, String> {
+    let mut texts = Vec::with_capacity(parts.len());
+    for bytes in parts {
+        if preview::image_type(&bytes).is_some() {
+            return Err("Images can't be combined; unmark them or choose them alone.".into());
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| "Binary entries can't be combined; unmark them.".to_owned())?;
+        let text = match mode {
+            ChooseMode::Plain => plain::plain_text(&text).into_owned(),
+            ChooseMode::Paste | ChooseMode::Copy => text,
+        };
+        // One trailing line break per entry; the join adds its own.
+        let trimmed = text.strip_suffix('\n').unwrap_or(&text);
+        texts.push(trimmed.strip_suffix('\r').unwrap_or(trimmed).to_owned());
+    }
+    Ok(texts.join("\n").into_bytes())
+}
+
 /// The bytes and MIME type to put on the clipboard for an entry.
 fn clipboard_content(bytes: Vec<u8>, mode: ChooseMode) -> (Vec<u8>, &'static str) {
     if let Some(mime) = preview::image_type(&bytes) {
@@ -174,7 +202,35 @@ fn choose_entry(
     let mode = mode.unwrap_or_default();
     let bytes = Source::from_args(line, pin)?.bytes(state.pins.as_ref())?;
     let (bytes, mime) = clipboard_content(bytes, mode);
-    cliphist::copy_to_clipboard(&bytes, mime)?;
+    deliver(&bytes, mime, mode, &window, &state)
+}
+
+/// Copy the marked entries joined line by line, then paste like `choose_entry`.
+#[tauri::command]
+fn choose_entries(
+    entries: Vec<SourceArgs>,
+    mode: Option<ChooseMode>,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let mode = mode.unwrap_or_default();
+    let parts = entries
+        .into_iter()
+        .map(|entry| Source::from_args(entry.line, entry.pin)?.bytes(state.pins.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bytes = combined_text(parts, mode)?;
+    deliver(&bytes, "text/plain;charset=utf-8", mode, &window, &state)
+}
+
+/// Put `bytes` on the clipboard, hide the picker and paste into the target.
+fn deliver(
+    bytes: &[u8],
+    mime: &str,
+    mode: ChooseMode,
+    window: &WebviewWindow,
+    state: &AppState,
+) -> Result<(), String> {
+    cliphist::copy_to_clipboard(bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
     if let Some(target) = state.target()? {
         paste::paste_into(target, state.config()?, mode != ChooseMode::Copy);
@@ -276,6 +332,7 @@ fn main() {
             list_pins,
             toggle_pin,
             choose_entry,
+            choose_entries,
             paste_info,
             scheme_colors,
             config_errors,
@@ -304,6 +361,37 @@ mod tests {
             clipboard_content(png.clone(), ChooseMode::Plain),
             (png, "image/png")
         );
+    }
+
+    #[test]
+    fn marked_entries_join_line_by_line_in_order() {
+        let parts = vec![b"one\n".to_vec(), b"two\r\n".to_vec(), b"three".to_vec()];
+        assert_eq!(
+            combined_text(parts, ChooseMode::Paste).unwrap(),
+            b"one\ntwo\nthree"
+        );
+        // Only one trailing line break is dropped; deliberate blank lines stay.
+        let parts = vec![b"a\n\n".to_vec(), b"b".to_vec()];
+        assert_eq!(combined_text(parts, ChooseMode::Copy).unwrap(), b"a\n\nb");
+    }
+
+    #[test]
+    fn plain_mode_applies_to_each_marked_entry() {
+        let parts = vec![b"<p>Hi <b>there</b></p>".to_vec(), b"plain".to_vec()];
+        assert_eq!(
+            combined_text(parts, ChooseMode::Plain).unwrap(),
+            b"Hi there\nplain"
+        );
+    }
+
+    #[test]
+    fn images_and_binary_data_are_not_combined() {
+        let image = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let error = combined_text(vec![b"a".to_vec(), image], ChooseMode::Paste).unwrap_err();
+        assert!(error.contains("Images"), "{error}");
+        let binary = vec![0xff, 0xfe, 0x00];
+        let error = combined_text(vec![binary], ChooseMode::Paste).unwrap_err();
+        assert!(error.contains("Binary"), "{error}");
     }
 
     #[test]
