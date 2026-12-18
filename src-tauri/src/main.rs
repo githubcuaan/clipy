@@ -36,6 +36,8 @@ struct Entry {
 enum Preview {
     Text {
         content: String,
+        chars: usize,
+        lines: usize,
     },
     Image {
         src: String,
@@ -43,7 +45,16 @@ enum Preview {
     Code {
         language: &'static str,
         tokens: Vec<Token>,
+        chars: usize,
+        lines: usize,
     },
+}
+
+#[derive(Serialize)]
+struct PasteInfo {
+    class: Option<String>,
+    autopaste: bool,
+    keys: Vec<&'static str>,
 }
 
 fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -151,6 +162,18 @@ fn paste_args(class: &str, extra_terminals: &str, shortcut: &str) -> &'static [&
     }
 }
 
+fn paste_keys(class: &str, extra_terminals: &str, shortcut: &str) -> Vec<&'static str> {
+    if paste_args(class, extra_terminals, shortcut).contains(&"shift") {
+        vec!["Ctrl", "Shift", "V"]
+    } else {
+        vec!["Ctrl", "V"]
+    }
+}
+
+fn autopaste_enabled() -> bool {
+    env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true"
+}
+
 fn target_from_json(output: &[u8], own_pid: u32) -> Option<PasteTarget> {
     let window: serde_json::Value = serde_json::from_slice(output).ok()?;
     let pid = u32::try_from(window["pid"].as_u64()?).ok()?;
@@ -210,10 +233,23 @@ fn preview_bytes(bytes: &[u8]) -> Preview {
             src: format!("data:{mime};base64,{}", STANDARD.encode(bytes)),
         }
     } else {
-        let content: String = String::from_utf8_lossy(bytes).chars().take(2000).collect();
+        let full = String::from_utf8_lossy(bytes);
+        // Counts describe the whole entry; the preview itself is capped.
+        let chars = full.chars().count();
+        let lines = full.lines().count();
+        let content: String = full.chars().take(2000).collect();
         match highlight::highlight(&content) {
-            Some((language, tokens)) => Preview::Code { language, tokens },
-            None => Preview::Text { content },
+            Some((language, tokens)) => Preview::Code {
+                language,
+                tokens,
+                chars,
+                lines,
+            },
+            None => Preview::Text {
+                content,
+                chars,
+                lines,
+            },
         }
     }
 }
@@ -262,7 +298,7 @@ fn choose_entry(
             if !focus_target(&target) {
                 return;
             }
-            if env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true" {
+            if autopaste_enabled() {
                 let delay = env::var("CLIPY_AUTOPASTE_DELAY")
                     .ok()
                     .and_then(|value| value.parse::<f64>().ok())
@@ -283,6 +319,21 @@ fn choose_entry(
         });
     }
     Ok(())
+}
+
+#[tauri::command]
+fn paste_info(state: State<'_, PickerState>) -> Result<PasteInfo, String> {
+    let target = state.0.lock().map_err(|error| error.to_string())?.clone();
+    let terminals = env::var("CLIPY_TERMINAL_CLASSES").unwrap_or_default();
+    let shortcut = env::var("CLIPY_PASTE_SHORTCUT").unwrap_or_else(|_| "auto".into());
+    Ok(PasteInfo {
+        keys: target
+            .as_ref()
+            .map(|target| paste_keys(&target.class, &terminals, &shortcut))
+            .unwrap_or_default(),
+        class: target.map(|target| target.class),
+        autopaste: autopaste_enabled(),
+    })
 }
 
 #[tauri::command]
@@ -338,6 +389,7 @@ fn main() {
             preview_entry,
             delete_entry,
             choose_entry,
+            paste_info,
             hide_window
         ])
         .run(tauri::generate_context!())
@@ -409,6 +461,21 @@ mod tests {
         );
         assert_eq!(paste_args("kitty", "", "ctrl-v"), CTRL_V);
         assert_eq!(paste_args("firefox", "", "ctrl-shift-v"), CTRL_SHIFT_V);
+    }
+
+    #[test]
+    fn paste_keys_match_the_shortcut_that_will_be_sent() {
+        assert_eq!(paste_keys("firefox", "", "auto"), ["Ctrl", "V"]);
+        assert_eq!(paste_keys("kitty", "", "auto"), ["Ctrl", "Shift", "V"]);
+        assert_eq!(paste_keys("kitty", "", "ctrl-v"), ["Ctrl", "V"]);
+    }
+
+    #[test]
+    fn preview_reports_size_of_the_whole_entry() {
+        let bytes = "line\n".repeat(1000);
+        let value = serde_json::to_value(preview_bytes(bytes.as_bytes())).unwrap();
+        assert_eq!(value["lines"], 1000);
+        assert_eq!(value["chars"], 5000);
     }
 
     #[test]

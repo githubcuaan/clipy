@@ -10,6 +10,10 @@ const count = document.querySelector("#count");
 const empty = document.querySelector("#empty");
 const preview = document.querySelector("#preview-content");
 const language = document.querySelector("#language");
+const meta = document.querySelector("#meta");
+const pasteBar = document.querySelector("#paste-bar");
+const pasteTarget = document.querySelector("#paste-target");
+const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
 let entries = [];
 let filtered = [];
@@ -29,7 +33,7 @@ function showError(reason) {
 function draw() {
   filtered = filterEntries(entries, query.value);
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
-  count.textContent = filtered.length;
+  count.textContent = `${filtered.length} / ${entries.length}`;
   empty.hidden = filtered.length !== 0;
   items.replaceChildren(...filtered.map((item, index) => {
     const row = document.createElement("li");
@@ -75,16 +79,35 @@ function updateSelection() {
   const request = ++previewRequest;
   preview.replaceChildren();
   language.textContent = "";
+  meta.textContent = "";
   if (!item) {
     preview.textContent = "No entry selected.";
     return;
   }
   invoke("preview_entry", { line: item.line }).then((result) => {
     if (request !== previewRequest) return;
-    renderPreview(preview, language, result);
+    renderPreview(preview, language, result, meta);
   }).catch((reason) => {
     if (request === previewRequest) showError(reason);
   });
+}
+
+function key(label) {
+  const node = document.createElement("kbd");
+  node.textContent = label;
+  return node;
+}
+
+async function refreshPasteInfo() {
+  try {
+    const info = await invoke("paste_info");
+    const armed = Boolean(info.class) && info.autopaste;
+    pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
+    pasteTarget.textContent = armed ? `Paste into ${info.class}` : "Copy to clipboard";
+    pasteKeys.replaceChildren(...(armed ? info.keys : []).map(key));
+  } catch (reason) {
+    showError(reason);
+  }
 }
 
 async function refresh(resetScroll = false) {
@@ -137,5 +160,7 @@ listen("clipy-opened", () => {
   updateSelection();
   query.focus();
   refresh(true);
+  refreshPasteInfo();
 });
 refresh();
+refreshPasteInfo();

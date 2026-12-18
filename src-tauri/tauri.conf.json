@@ -12,11 +12,12 @@
       {
         "label": "main",
         "title": "Clipboard",
-        "width": 850,
-        "height": 520,
+        "width": 1120,
+        "height": 640,
         "minWidth": 480,
         "minHeight": 320,
         "decorations": false,
+        "transparent": true,
         "center": true,
         "visible": false
       }

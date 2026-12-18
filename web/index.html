@@ -9,31 +9,41 @@
   </head>
   <body>
     <main class="app">
-      <header>
-        <div class="brand"><span class="brand-icon">▣</span> clipy <span class="dim">/ clipboard</span></div>
-        <button id="close" class="icon-button" aria-label="Close">×</button>
+      <header class="search">
+        <span class="brand-icon" aria-hidden="true">󰅏</span>
+        <label class="prompt" for="query">clipy <span class="chevron">&gt;</span></label>
+        <input id="query" type="search" placeholder="search clipboard history…" autocomplete="off" autofocus />
+        <span id="count" class="count" aria-live="polite"></span>
+        <button id="close" class="esc" aria-label="Close"><kbd>esc</kbd></button>
       </header>
-      <div class="search">
-        <span aria-hidden="true">⌕</span>
-        <input id="query" type="search" placeholder="Search clipboard history…" autocomplete="off" autofocus />
-        <kbd>esc</kbd>
-      </div>
       <div class="body">
         <section class="results" aria-label="Clipboard history">
-          <div class="section-title">HISTORY <span id="count"></span></div>
           <ul id="items" role="listbox" aria-label="Entries"></ul>
           <p id="empty" class="empty" hidden>No clipboard entries found.</p>
         </section>
         <section class="preview" aria-label="Preview">
-          <div class="section-title">PREVIEW <span id="language"></span></div>
+          <div class="preview-header">
+            <span id="language" class="chip"></span>
+            <span id="meta" class="meta"></span>
+          </div>
           <div id="preview-content" class="preview-content">Select an entry to preview it.</div>
+          <div class="paste-bar" id="paste-bar">
+            <span id="paste-dot" class="dot" aria-hidden="true"></span>
+            <span id="paste-target" class="paste-target"></span>
+            <span id="paste-keys" class="keys"></span>
+            <span class="divider" aria-hidden="true"></span>
+            <kbd>↵</kbd>
+          </div>
         </section>
       </div>
       <footer>
-        <span><kbd>↑</kbd><kbd>↓</kbd> / <kbd>ctrl</kbd>+<kbd>p</kbd><kbd>n</kbd> navigate</span>
-        <span><kbd>enter</kbd> copy &amp; paste</span>
-        <span><kbd>ctrl</kbd> + <kbd>d</kbd> delete</span>
-        <span id="error" role="alert"></span>
+        <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+        <span class="hint"><kbd>↵</kbd> copy &amp; paste</span>
+        <span class="hint"><kbd>Ctrl</kbd><kbd>D</kbd> delete</span>
+        <span class="footer-right">
+          <span id="error" role="alert"></span>
+          <span class="note">cliphist · read-only</span>
+        </span>
       </footer>
     </main>
   </body>
