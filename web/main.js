@@ -20,6 +20,10 @@ let entries = [];
 let filtered = [];
 let selected = 0;
 let previewRequest = 0;
+let previewTimer;
+let highlighted = null;
+// Key repeat fires every ~30ms, so this only elapses once movement stops.
+const PREVIEW_DELAY_MS = 120;
 
 function showError(reason) {
   const message = String(reason);
@@ -36,10 +40,11 @@ function draw() {
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
   count.textContent = `${filtered.length} / ${entries.length}`;
   empty.hidden = filtered.length !== 0;
+  highlighted = null;
   items.replaceChildren(...filtered.map((item, index) => {
     const row = document.createElement("li");
     row.setAttribute("role", "option");
-    row.setAttribute("aria-selected", String(index === selected));
+    row.setAttribute("aria-selected", "false");
     const button = document.createElement("button");
     button.className = "entry";
     const icon = document.createElement("span");
@@ -50,9 +55,7 @@ function draw() {
     button.append(icon, label);
     button.addEventListener("click", () => choose(item));
     row.addEventListener("pointermove", () => {
-      if (selected === index) return;
-      selected = index;
-      updateSelection();
+      if (selected !== index) moveSelection(index);
     });
     const remove = document.createElement("button");
     remove.className = "delete";
@@ -72,10 +75,34 @@ function draw() {
   updateSelection();
 }
 
+// Light: mark the selected row, touching only the old and new rows.
+function highlightSelection() {
+  const row = items.children[selected] ?? null;
+  if (row === highlighted) return;
+  highlighted?.setAttribute("aria-selected", "false");
+  row?.setAttribute("aria-selected", "true");
+  highlighted = row;
+}
+
+// Select and preview at once (list rebuilt, picker reopened).
 function updateSelection() {
-  for (const [index, row] of [...items.children].entries()) {
-    row.setAttribute("aria-selected", String(index === selected));
-  }
+  highlightSelection();
+  loadPreview();
+}
+
+// Select now, preview once movement stops. The old preview stays on screen
+// meanwhile, and a preview still in flight is discarded when it returns.
+function moveSelection(index) {
+  selected = index;
+  highlightSelection();
+  previewRequest++;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(loadPreview, PREVIEW_DELAY_MS);
+}
+
+// Heavy: decode, highlight and render the selected entry.
+function loadPreview() {
+  clearTimeout(previewTimer);
   const item = filtered[selected];
   const request = ++previewRequest;
   preview.replaceChildren();
@@ -149,9 +176,8 @@ document.addEventListener("keydown", (event) => {
     invoke("hide_window").catch(showError);
   } else if (navigationDirection(event) !== 0) {
     event.preventDefault();
-    selected = Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event)));
-    updateSelection();
-    items.children[selected]?.scrollIntoView({ block: "nearest" });
+    moveSelection(Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event))));
+    highlighted?.scrollIntoView({ block: "nearest" });
   } else if (event.key === "Enter") {
     event.preventDefault();
     choose(filtered[selected]);
@@ -160,6 +186,10 @@ document.addEventListener("keydown", (event) => {
     const item = filtered[selected];
     if (item) invoke("delete_entry", { line: item.line }).then(refresh).catch(showError);
   }
+});
+// Releasing the navigation key means movement stopped: preview without waiting.
+document.addEventListener("keyup", (event) => {
+  if (navigationDirection(event) !== 0) loadPreview();
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
 listen("clipy-opened", () => {

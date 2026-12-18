@@ -272,9 +272,14 @@ fn list_entries() -> Result<Vec<Entry>, String> {
 }
 
 #[tauri::command]
-fn preview_entry(line: String) -> Result<Preview, String> {
-    let bytes = decode(&line)?;
-    Ok(preview_bytes(&bytes))
+async fn preview_entry(line: String) -> Result<Preview, String> {
+    // Decoding spawns cliphist and highlighting is CPU work; keep both off the UI thread.
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = decode(&line)?;
+        Ok(preview_bytes(&bytes))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
