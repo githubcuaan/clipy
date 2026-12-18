@@ -439,6 +439,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+ "toml",
  "tree-sitter-bash",
  "tree-sitter-c",
  "tree-sitter-cpp",

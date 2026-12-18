@@ -1,0 +1,25 @@
+# clipy configuration
+# Copy to ~/.config/clipy/config.toml (or $XDG_CONFIG_HOME/clipy/config.toml).
+# Every key is optional; the values below are the defaults.
+# Changes apply the next time the picker opens.
+
+[paste]
+# Paste into the previously focused window after copying. false = only copy.
+autopaste = true
+# Seconds to wait after refocusing that window before pasting (0–30).
+delay = 0.5
+# "auto" uses Ctrl+Shift+V for terminals and Ctrl+V elsewhere.
+# "ctrl-v" or "ctrl-shift-v" always sends that shortcut.
+shortcut = "auto"
+# Hyprland window classes to treat as terminals, besides the built-in list.
+# Find a class with `hyprctl activewindow`.
+terminal_classes = []
+
+[window]
+# Picker size as a fraction of the monitor (above 0, at most 1).
+monitor_ratio = 0.5
+
+[theme]
+# Caelestia colour scheme used for the app colours. Absolute path or ~/.
+# Defaults to $XDG_STATE_HOME/caelestia/scheme.json.
+scheme_file = "~/.local/state/caelestia/scheme.json"

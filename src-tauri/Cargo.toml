@@ -12,6 +12,7 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 base64 = "0.22"
 serde_json = "1"
+toml = "1"
 tree-sitter-highlight = "0.25"
 tree-sitter-rust = "0.24"
 tree-sitter-javascript = "0.25"

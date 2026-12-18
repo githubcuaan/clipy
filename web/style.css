@@ -6,8 +6,8 @@
   --text: #d8dce1;
   --dim: #8a919b;
   --faint: #5d646e;
-  --amber: #f0a43a;
-  --amber-soft: rgba(240, 164, 58, 0.14);
+  --accent: #f0a43a;
+  --accent-soft: rgba(240, 164, 58, 0.14);
   --danger: #f08a82;
   --results-w: 430px;
   --danger-soft: rgba(240, 138, 130, 0.12);
@@ -94,11 +94,11 @@ kbd + kbd {
   bottom: -1px;
   width: min(var(--results-w), 45%); /* khớp với .results */
   height: 2px;
-  background: var(--amber);
+  background: var(--accent);
 }
 .brand-icon {
   flex: none;
-  color: var(--amber);
+  color: var(--accent);
   font-family:
     "Symbols Nerd Font", "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font",
     "CaskaydiaCove Nerd Font", monospace;
@@ -112,7 +112,7 @@ kbd + kbd {
   letter-spacing: 0.02em;
 }
 .chevron {
-  color: var(--amber);
+  color: var(--accent);
 }
 input {
   min-width: 0;
@@ -121,7 +121,7 @@ input {
   outline: 0;
   color: var(--text);
   background: transparent;
-  caret-color: var(--amber);
+  caret-color: var(--accent);
   font-size: 15px;
 }
 input::placeholder {
@@ -191,7 +191,7 @@ li[aria-selected="true"]::before {
   bottom: 10px;
   width: 3px;
   border-radius: 0 3px 3px 0;
-  background: var(--amber);
+  background: var(--accent);
 }
 .entry {
   display: flex;
@@ -221,7 +221,7 @@ li[aria-selected="true"] .entry {
   text-align: center;
 }
 li[aria-selected="true"] .entry-icon {
-  color: var(--amber);
+  color: var(--accent);
 }
 .delete {
   flex: none;
@@ -266,8 +266,8 @@ li[aria-selected="true"] .delete {
 .chip {
   padding: 2px 9px;
   border-radius: 6px;
-  color: var(--amber);
-  background: var(--amber-soft);
+  color: var(--accent);
+  background: var(--accent-soft);
   font-size: 12px;
 }
 .chip:empty {
@@ -332,7 +332,7 @@ li[aria-selected="true"] .delete {
   background: var(--faint);
 }
 .paste-bar.armed .dot {
-  background: var(--amber);
+  background: var(--accent);
 }
 .paste-target {
   flex: 1;
@@ -383,6 +383,22 @@ footer {
   white-space: nowrap;
 }
 #error:not(:empty) + .note {
+  display: none;
+}
+
+/* config.toml problems, between the search bar and the list */
+.config-error {
+  flex: none;
+  margin: 0;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.config-error[hidden] {
   display: none;
 }
 

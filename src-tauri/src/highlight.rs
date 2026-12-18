@@ -104,21 +104,26 @@ fn looks_like_toml(code: &str) -> bool {
         l.starts_with('[') && l.ends_with(']') && is_key(inner) && !inner.is_empty()
     };
     if lines.first().is_some_and(is_header) {
-        return lines.iter().all(|l| {
-            is_header(l) || l.split_once('=').is_some_and(|(k, _)| is_key(k.trim()))
-        });
+        return lines
+            .iter()
+            .all(|l| is_header(l) || l.split_once('=').is_some_and(|(k, _)| is_key(k.trim())));
     }
     lines.len() >= 2
         && lines.iter().all(|l| {
             !l.ends_with(';')
-                && l.split_once('=').is_some_and(|(k, v)| is_key(k.trim()) && !v.starts_with('='))
+                && l.split_once('=')
+                    .is_some_and(|(k, v)| is_key(k.trim()) && !v.starts_with('='))
         })
 }
 
 fn looks_like_yaml(code: &str) -> bool {
     let trimmed = code.trim_start();
     let lines = lines_of(code.trim_start_matches("---"));
-    if lines.is_empty() || lines.iter().any(|l| l.ends_with(';') || l.contains('{') && !l.contains(": ")) {
+    if lines.is_empty()
+        || lines
+            .iter()
+            .any(|l| l.ends_with(';') || l.contains('{') && !l.contains(": "))
+    {
         return false;
     }
     let is_entry = |l: &&str| {
@@ -139,10 +144,20 @@ fn looks_like_yaml(code: &str) -> bool {
 
 fn looks_like_sql(code: &str) -> bool {
     let upper = code.trim_start().to_uppercase();
-    ["SELECT ", "INSERT INTO ", "DELETE FROM ", "CREATE TABLE ", "CREATE INDEX ",
-        "CREATE VIEW ", "ALTER TABLE ", "DROP TABLE ", "DROP INDEX ", "WITH "]
-        .iter()
-        .any(|p| upper.starts_with(p))
+    [
+        "SELECT ",
+        "INSERT INTO ",
+        "DELETE FROM ",
+        "CREATE TABLE ",
+        "CREATE INDEX ",
+        "CREATE VIEW ",
+        "ALTER TABLE ",
+        "DROP TABLE ",
+        "DROP INDEX ",
+        "WITH ",
+    ]
+    .iter()
+    .any(|p| upper.starts_with(p))
         || (upper.starts_with("UPDATE ") && upper.contains(" SET "))
 }
 
@@ -180,13 +195,27 @@ impl Language {
             || code.contains("int main(")
             || code.contains("std::cout")
         {
-            let cpp = ["<iostream>", "<vector>", "<string>", "<map>", "<memory>", "std::",
-                "template<", "template <", "namespace ", "nullptr", "class "]
-                .iter()
-                .any(|m| code.contains(m));
+            let cpp = [
+                "<iostream>",
+                "<vector>",
+                "<string>",
+                "<map>",
+                "<memory>",
+                "std::",
+                "template<",
+                "template <",
+                "namespace ",
+                "nullptr",
+                "class ",
+            ]
+            .iter()
+            .any(|m| code.contains(m));
             Some(if cpp { Self::Cpp } else { Self::C })
         } else if code.starts_with("package ")
-            && code.lines().next().is_some_and(|l| l.trim_end().ends_with(';'))
+            && code
+                .lines()
+                .next()
+                .is_some_and(|l| l.trim_end().ends_with(';'))
             || code.starts_with("import java.")
             || code.contains("public class ")
             || code.contains("public static void main")
@@ -461,7 +490,10 @@ mod tests {
             ("public class A {\n  void f() {}\n}", "Java"),
             ("package com.x;\n\nimport java.util.List;", "Java"),
             ("# Title\n\n- item\n- **bold**", "Markdown"),
-            ("package main\n\nfunc main() {\n\tfmt.Println(\"x\")\n}", "Go"),
+            (
+                "package main\n\nfunc main() {\n\tfmt.Println(\"x\")\n}",
+                "Go",
+            ),
             ("#include <stdio.h>\nint main(void) { return 0; }", "C"),
             ("#include <iostream>\nint main() { std::cout << 1; }", "C++"),
             ("name: clipy\nversion: 1\nitems:\n  - a\n  - b", "YAML"),
