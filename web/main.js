@@ -1,6 +1,7 @@
 import { filterEntries } from "./search.mjs";
 import { navigationDirection } from "./keyboard.mjs";
 import { renderPreview } from "./preview.mjs";
+import { applyScheme } from "./theme.mjs";
 
 const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
@@ -98,6 +99,14 @@ function key(label) {
   return node;
 }
 
+async function refreshScheme() {
+  try {
+    applyScheme(document.documentElement, await invoke("scheme_colors"));
+  } catch {
+    // Keep the built-in colors when no scheme is available.
+  }
+}
+
 async function refreshPasteInfo() {
   try {
     const info = await invoke("paste_info");
@@ -161,6 +170,8 @@ listen("clipy-opened", () => {
   query.focus();
   refresh(true);
   refreshPasteInfo();
+  refreshScheme();
 });
 refresh();
 refreshPasteInfo();
+refreshScheme();

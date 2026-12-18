@@ -6,7 +6,9 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use highlight::Token;
 use serde::Serialize;
 use std::{
+    collections::HashMap,
     env,
+    path::PathBuf,
     io::Write,
     process::{Command, Stdio},
     sync::Mutex,
@@ -336,6 +338,40 @@ fn paste_info(state: State<'_, PickerState>) -> Result<PasteInfo, String> {
     })
 }
 
+fn scheme_path() -> Option<PathBuf> {
+    if let Some(path) = env::var_os("CLIPY_SCHEME_FILE") {
+        return Some(PathBuf::from(path));
+    }
+    let state = env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
+    Some(state.join("caelestia/scheme.json"))
+}
+
+// Extract the six-digit hex entries of the "colours" object in a Caelestia scheme.
+fn parse_scheme(bytes: &[u8]) -> HashMap<String, String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+    value["colours"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(name, color)| {
+            let hex = color.as_str()?.trim_start_matches('#');
+            (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+                .then(|| (name.clone(), hex.to_ascii_lowercase()))
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn scheme_colors() -> HashMap<String, String> {
+    scheme_path()
+        .and_then(|path| std::fs::read(path).ok())
+        .map(|bytes| parse_scheme(&bytes))
+        .unwrap_or_default()
+}
+
 #[tauri::command]
 fn hide_window(window: WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
@@ -390,6 +426,7 @@ fn main() {
             delete_entry,
             choose_entry,
             paste_info,
+            scheme_colors,
             hide_window
         ])
         .run(tauri::generate_context!())
@@ -399,6 +436,16 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheme_keeps_only_valid_hex_colours() {
+        let colours = parse_scheme(
+            br#"{"colours":{"primary":"9BD0CF","bad":"xyz","long":"1234567","num":5}}"#,
+        );
+        assert_eq!(colours.len(), 1);
+        assert_eq!(colours["primary"], "9bd0cf");
+        assert!(parse_scheme(b"not json").is_empty());
+    }
 
     #[test]
     fn detects_image_formats_without_decoding_text_as_image() {
