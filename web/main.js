@@ -1,5 +1,5 @@
 import { filterEntries } from "./search.mjs";
-import { navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
+import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -180,10 +180,10 @@ async function refresh(resetScroll = false) {
   }
 }
 
-async function choose(item) {
+async function choose(item, mode = "paste") {
   if (!item) return;
   try {
-    await invoke("choose_entry", { line: item.line });
+    await invoke("choose_entry", { line: item.line, mode });
   } catch (reason) {
     showError(reason);
   }
@@ -204,9 +204,9 @@ document.addEventListener("keydown", (event) => {
   } else if (quickPickIndex(event) >= 0) {
     event.preventDefault();
     choose(filtered[quickPickIndex(event)]);
-  } else if (event.key === "Enter") {
+  } else if (event.key === "Enter" && chooseMode(event)) {
     event.preventDefault();
-    choose(filtered[selected]);
+    choose(filtered[selected], chooseMode(event));
   } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
     const item = filtered[selected];

@@ -47,9 +47,15 @@ clipy            # show/hide the picker
 clipy --version  # print version
 ```
 
-Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Enter to copy
-and paste, Ctrl-D or × to delete, and Escape to hide. Clicking an entry
-also copies it. Opening clipy again refreshes the list.
+Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Ctrl-D or × to
+delete, and Escape to hide. Opening clipy again refreshes the list.
+
+| Key | Action |
+| --- | --- |
+| Enter (or click) | Copy and paste the selected entry. |
+| Shift-Enter | Paste as plain text: HTML entries lose their markup. |
+| Alt-Enter | Copy only, without pasting. |
+| Alt-1 … Alt-9 | Copy and paste the numbered row. |
 
 clipy remembers the focused Hyprland window before opening, restores focus
 to it after selection, then sends the paste shortcut. In `auto` mode that is

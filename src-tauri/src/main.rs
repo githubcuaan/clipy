@@ -4,6 +4,7 @@ mod cliphist;
 mod config;
 mod highlight;
 mod paste;
+mod plain;
 mod preview;
 mod process;
 mod theme;
@@ -12,7 +13,7 @@ use cliphist::Entry;
 use config::Config;
 use paste::PasteTarget;
 use preview::Preview;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, env, sync::Mutex};
 use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
 
@@ -39,6 +40,31 @@ impl AppState {
             .map_err(|error| error.to_string())?
             .clone())
     }
+}
+
+/// What Enter does: Enter pastes, Shift-Enter pastes without HTML markup,
+/// Alt-Enter only copies.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ChooseMode {
+    #[default]
+    Paste,
+    Plain,
+    Copy,
+}
+
+/// The bytes and MIME type to put on the clipboard for an entry.
+fn clipboard_content(bytes: Vec<u8>, mode: ChooseMode) -> (Vec<u8>, &'static str) {
+    if let Some(mime) = preview::image_type(&bytes) {
+        return (bytes, mime);
+    }
+    let bytes = match mode {
+        ChooseMode::Plain => plain::plain_text(&String::from_utf8_lossy(&bytes))
+            .into_owned()
+            .into_bytes(),
+        ChooseMode::Paste | ChooseMode::Copy => bytes,
+    };
+    (bytes, "text/plain;charset=utf-8")
 }
 
 #[derive(Serialize)]
@@ -72,15 +98,16 @@ fn delete_entry(line: String) -> Result<(), String> {
 #[tauri::command]
 fn choose_entry(
     line: String,
+    mode: Option<ChooseMode>,
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let bytes = cliphist::decode(&line)?;
-    let mime = preview::image_type(&bytes).unwrap_or("text/plain;charset=utf-8");
+    let mode = mode.unwrap_or_default();
+    let (bytes, mime) = clipboard_content(cliphist::decode(&line)?, mode);
     cliphist::copy_to_clipboard(&bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
     if let Some(target) = state.target()? {
-        paste::paste_into(target, state.config()?);
+        paste::paste_into(target, state.config()?, mode != ChooseMode::Copy);
     }
     Ok(())
 }
@@ -183,4 +210,33 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to run clipy");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_mode_strips_html_but_keeps_images_and_other_modes_intact() {
+        let html = b"<p>Hello <b>you</b></p>".to_vec();
+        assert_eq!(
+            clipboard_content(html.clone(), ChooseMode::Plain),
+            (b"Hello you".to_vec(), "text/plain;charset=utf-8")
+        );
+        assert_eq!(clipboard_content(html.clone(), ChooseMode::Paste).0, html);
+        assert_eq!(clipboard_content(html.clone(), ChooseMode::Copy).0, html);
+
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        assert_eq!(
+            clipboard_content(png.clone(), ChooseMode::Plain),
+            (png, "image/png")
+        );
+    }
+
+    #[test]
+    fn modes_arrive_as_lowercase_names() {
+        let mode: ChooseMode = serde_json::from_str("\"plain\"").unwrap();
+        assert_eq!(mode, ChooseMode::Plain);
+        assert!(serde_json::from_str::<ChooseMode>("\"bold\"").is_err());
+    }
 }

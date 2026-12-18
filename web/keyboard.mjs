@@ -17,3 +17,12 @@ export function quickPickIndex(event) {
   const match = /^Digit([1-9])$/.exec(event.code ?? "");
   return match ? Number(match[1]) - 1 : -1;
 }
+
+// Enter pastes, Shift-Enter pastes without HTML markup, Alt-Enter only copies.
+export function chooseMode(event) {
+  if (event.ctrlKey || event.metaKey) return null;
+  if (event.shiftKey && event.altKey) return null;
+  if (event.shiftKey) return "plain";
+  if (event.altKey) return "copy";
+  return "paste";
+}
