@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterEntries, score } from "./search.mjs";
+import { filterEntries, parseQuery, score } from "./search.mjs";
 
 test("matches fuzzy subsequences case-insensitively", () => {
   assert.notEqual(score("Clipboard", "cbd"), null);
@@ -11,4 +11,24 @@ test("matches fuzzy subsequences case-insensitively", () => {
 test("preserves history order for equal matches", () => {
   const entries = [{ label: "first" }, { label: "second" }];
   assert.deepEqual(filterEntries(entries, ""), entries);
+});
+
+test("a kind prefix filters by type before the fuzzy match", () => {
+  const entries = [
+    { label: "const a = 1;", kind: "code" },
+    { label: "https://example.com/const", kind: "url" },
+    { label: "[[ binary data 1 KiB png 1x1 ]]", kind: "image" },
+    { label: "constant reminder", kind: "text" },
+  ];
+  const labels = (query) => filterEntries(entries, query).map((entry) => entry.label);
+  assert.deepEqual(labels("code:"), ["const a = 1;"]);
+  assert.deepEqual(labels("CODE: const"), ["const a = 1;"]);
+  assert.deepEqual(labels("url:const"), ["https://example.com/const"]);
+  assert.deepEqual(labels("link:"), ["https://example.com/const"]);
+  assert.deepEqual(labels("img:"), ["[[ binary data 1 KiB png 1x1 ]]"]);
+  assert.deepEqual(labels("text: const"), ["constant reminder"]);
+  assert.deepEqual(labels("code: nothing"), []);
+  // Unknown prefixes are ordinary search text.
+  assert.deepEqual(parseQuery("note: x"), { kind: null, text: "note: x" });
+  assert.equal(labels("const").length, 3);
 });

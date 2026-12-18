@@ -1,4 +1,4 @@
-import { filterEntries } from "./search.mjs";
+import { filterEntries, parseQuery } from "./search.mjs";
 import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
@@ -23,6 +23,7 @@ let selected = 0;
 let previewRequest = 0;
 let previewTimer;
 let highlighted = null;
+const KIND_ICONS = { image: "▧", binary: "▣", url: "↗", code: "‹›", text: "≡" };
 // Key repeat fires every ~30ms, so this only elapses once movement stops.
 const PREVIEW_DELAY_MS = 120;
 
@@ -39,7 +40,8 @@ function showError(reason) {
 function draw() {
   filtered = filterEntries(entries, query.value);
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
-  count.textContent = `${filtered.length} / ${entries.length}`;
+  const { kind } = parseQuery(query.value);
+  count.textContent = `${filtered.length} / ${entries.length}${kind ? ` · ${kind}` : ""}`;
   empty.hidden = filtered.length !== 0;
   highlighted = null;
   items.replaceChildren(...filtered.map((item, index) => {
@@ -50,7 +52,7 @@ function draw() {
     button.className = "entry";
     const icon = document.createElement("span");
     icon.className = "entry-icon";
-    icon.textContent = item.label.startsWith("[[ binary data") ? "▧" : "≡";
+    icon.textContent = KIND_ICONS[item.kind] ?? KIND_ICONS.text;
     const label = document.createElement("span");
     label.className = "entry-label";
     label.textContent = item.label;

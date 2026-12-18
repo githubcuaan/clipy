@@ -50,6 +50,11 @@ clipy --version  # print version
 Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Ctrl-D or × to
 delete, and Escape to hide. Opening clipy again refreshes the list.
 
+Start the search with `img:`, `code:`, `url:` or `text:` to show only that
+type of entry, for example `code: fetch`. The type comes from the first ~100
+characters that `cliphist list` shows, so code that only starts on a later
+line counts as text, and copied Markdown counts as text.
+
 | Key | Action |
 | --- | --- |
 | Enter (or click) | Copy and paste the selected entry. |

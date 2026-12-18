@@ -1,9 +1,20 @@
-use crate::process::run;
+use crate::{highlight, process::run};
 use serde::Serialize;
 use std::{
     io::Write,
     process::{Command, Stdio},
 };
+
+/// Rough type of an entry, for the `img:`/`code:`/`url:`/`text:` filters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Image,
+    Binary,
+    Url,
+    Code,
+    Text,
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,18 +22,53 @@ pub struct Entry {
     /// The raw `cliphist list` line; cliphist needs it back to decode or delete.
     pub line: String,
     pub label: String,
+    pub kind: Kind,
+}
+
+const IMAGE_FORMATS: &[&str] = &["png", "jpeg", "jpg", "gif", "webp", "bmp"];
+
+/// Classify an entry from its `cliphist list` label alone. The label is the
+/// first ~100 characters with whitespace collapsed, so decoding every entry is
+/// avoided at the cost of missing code that only shows on later lines.
+pub fn kind_of(label: &str) -> Kind {
+    if let Some(info) = label
+        .strip_prefix("[[ binary data ")
+        .and_then(|rest| rest.strip_suffix(" ]]"))
+    {
+        return if info
+            .split_whitespace()
+            .any(|word| IMAGE_FORMATS.contains(&word.to_ascii_lowercase().as_str()))
+        {
+            Kind::Image
+        } else {
+            Kind::Binary
+        };
+    }
+    let text = label.trim();
+    let is_url = ["http://", "https://", "ftp://", "file://"]
+        .iter()
+        .any(|scheme| text.len() > scheme.len() && text.starts_with(scheme))
+        && !text.contains(char::is_whitespace);
+    if is_url {
+        Kind::Url
+    } else if highlight::is_code(text) {
+        Kind::Code
+    } else {
+        Kind::Text
+    }
 }
 
 pub fn list() -> Result<Vec<Entry>, String> {
     let output = run("cliphist", &["list"], None)?;
     Ok(String::from_utf8_lossy(&output)
         .lines()
-        .map(|line| Entry {
-            line: line.to_owned(),
-            label: line
-                .split_once('\t')
-                .map_or(line, |(_, label)| label)
-                .to_owned(),
+        .map(|line| {
+            let label = line.split_once('\t').map_or(line, |(_, label)| label);
+            Entry {
+                line: line.to_owned(),
+                label: label.to_owned(),
+                kind: kind_of(label),
+            }
         })
         .collect())
 }
@@ -56,5 +102,32 @@ pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("wl-copy exited with {status}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_are_classified() {
+        for (label, kind) in [
+            ("[[ binary data 152 KiB png 847x571 ]]", Kind::Image),
+            ("[[ binary data 2 MiB jpeg 1920x1080 ]]", Kind::Image),
+            ("[[ binary data 3 KiB ]]", Kind::Binary),
+            ("https://example.com/a?b=c", Kind::Url),
+            ("http://localhost:1420", Kind::Url),
+            ("https://example.com is down", Kind::Text),
+            (
+                "const lineItemErrors = validateLineItems(draftSettings.line_items);",
+                Kind::Code,
+            ),
+            ("SELECT id FROM users", Kind::Code),
+            ("# Notes from the meeting", Kind::Text),
+            ("Please call me tomorrow.", Kind::Text),
+            ("/home/andev/dev", Kind::Text),
+        ] {
+            assert_eq!(kind_of(label), kind, "{label}");
+        }
     }
 }
