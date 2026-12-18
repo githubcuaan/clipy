@@ -1,5 +1,8 @@
-use crate::process::run;
-use std::{env, thread, time::Duration};
+use crate::{
+    config::{Config, Shortcut},
+    process::run,
+};
+use std::{thread, time::Duration};
 
 /// The window that had focus when the picker opened; pasting goes back to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,33 +44,29 @@ const TERMINALS: &[&str] = &[
 ];
 
 /// `wtype` arguments for the paste shortcut of a window class.
-fn paste_args(class: &str, extra_terminals: &str, shortcut: &str) -> &'static [&'static str] {
-    let terminal = TERMINALS
-        .iter()
-        .any(|name| class.eq_ignore_ascii_case(name))
-        || extra_terminals
-            .split(',')
-            .any(|name| !name.trim().is_empty() && class.eq_ignore_ascii_case(name.trim()));
-
-    match shortcut {
-        "ctrl-v" => CTRL_V,
-        "ctrl-shift-v" => CTRL_SHIFT_V,
-        _ if terminal => CTRL_SHIFT_V,
-        _ => CTRL_V,
+fn paste_args(class: &str, config: &Config) -> &'static [&'static str] {
+    let is_terminal = || {
+        TERMINALS
+            .iter()
+            .copied()
+            .chain(config.terminal_classes.iter().map(String::as_str))
+            .any(|name| class.eq_ignore_ascii_case(name))
+    };
+    match config.shortcut {
+        Shortcut::CtrlV => CTRL_V,
+        Shortcut::CtrlShiftV => CTRL_SHIFT_V,
+        Shortcut::Auto if is_terminal() => CTRL_SHIFT_V,
+        Shortcut::Auto => CTRL_V,
     }
 }
 
 /// Key labels shown in the paste bar for the shortcut `paste_args` would send.
-pub fn paste_keys(class: &str, extra_terminals: &str, shortcut: &str) -> Vec<&'static str> {
-    if paste_args(class, extra_terminals, shortcut).contains(&"shift") {
+pub fn paste_keys(class: &str, config: &Config) -> Vec<&'static str> {
+    if paste_args(class, config).contains(&"shift") {
         vec!["Ctrl", "Shift", "V"]
     } else {
         vec!["Ctrl", "V"]
     }
-}
-
-pub fn autopaste_enabled() -> bool {
-    env::var("CLIPY_AUTOPASTE").unwrap_or_else(|_| "true".into()) == "true"
 }
 
 fn target_from_json(output: &[u8], own_pid: u32) -> Option<PasteTarget> {
@@ -110,29 +109,18 @@ fn target_is_focused(target: &PasteTarget) -> bool {
 
 /// Refocus `target` and, if autopaste is on, send its paste shortcut.
 /// Runs in the background so the picker can hide immediately.
-pub fn paste_into(target: PasteTarget) {
+pub fn paste_into(target: PasteTarget, config: Config) {
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(50));
-        if !focus_target(&target) || !autopaste_enabled() {
+        if !focus_target(&target) || !config.autopaste {
             return;
         }
-        let delay = env::var("CLIPY_AUTOPASTE_DELAY")
-            .ok()
-            .and_then(|value| value.parse::<f64>().ok())
-            .filter(|value| value.is_finite() && *value >= 0.0 && *value <= 30.0)
-            .unwrap_or(0.5);
-        thread::sleep(Duration::from_secs_f64(delay));
+        thread::sleep(Duration::from_secs_f64(config.delay));
         // The user may have moved on during the delay; never type into another window.
         if !target_is_focused(&target) {
             return;
         }
-        let terminals = env::var("CLIPY_TERMINAL_CLASSES").unwrap_or_default();
-        let shortcut = env::var("CLIPY_PASTE_SHORTCUT").unwrap_or_else(|_| "auto".into());
-        let _ = run(
-            "wtype",
-            paste_args(&target.class, &terminals, &shortcut),
-            None,
-        );
+        let _ = run("wtype", paste_args(&target.class, &config), None);
     });
 }
 
@@ -140,23 +128,40 @@ pub fn paste_into(target: PasteTarget) {
 mod tests {
     use super::*;
 
+    fn config(shortcut: Shortcut, terminals: &[&str]) -> Config {
+        Config {
+            autopaste: true,
+            delay: 0.5,
+            shortcut,
+            terminal_classes: terminals.iter().map(|name| name.to_string()).collect(),
+            monitor_ratio: 0.5,
+            scheme_file: None,
+        }
+    }
+
     #[test]
     fn paste_shortcut_depends_on_target_application() {
-        assert_eq!(paste_args("firefox", "", "auto"), CTRL_V);
-        assert_eq!(paste_args("kitty", "", "auto"), CTRL_SHIFT_V);
+        let auto = config(Shortcut::Auto, &[]);
+        assert_eq!(paste_args("firefox", &auto), CTRL_V);
+        assert_eq!(paste_args("kitty", &auto), CTRL_SHIFT_V);
+        let custom = config(Shortcut::Auto, &["com.example.Terminal"]);
+        assert_eq!(paste_args("com.example.terminal", &custom), CTRL_SHIFT_V);
+        assert_eq!(paste_args("kitty", &config(Shortcut::CtrlV, &[])), CTRL_V);
         assert_eq!(
-            paste_args("com.example.Terminal", "com.example.Terminal", "auto"),
+            paste_args("firefox", &config(Shortcut::CtrlShiftV, &[])),
             CTRL_SHIFT_V
         );
-        assert_eq!(paste_args("kitty", "", "ctrl-v"), CTRL_V);
-        assert_eq!(paste_args("firefox", "", "ctrl-shift-v"), CTRL_SHIFT_V);
     }
 
     #[test]
     fn paste_keys_match_the_shortcut_that_will_be_sent() {
-        assert_eq!(paste_keys("firefox", "", "auto"), ["Ctrl", "V"]);
-        assert_eq!(paste_keys("kitty", "", "auto"), ["Ctrl", "Shift", "V"]);
-        assert_eq!(paste_keys("kitty", "", "ctrl-v"), ["Ctrl", "V"]);
+        let auto = config(Shortcut::Auto, &[]);
+        assert_eq!(paste_keys("firefox", &auto), ["Ctrl", "V"]);
+        assert_eq!(paste_keys("kitty", &auto), ["Ctrl", "Shift", "V"]);
+        assert_eq!(
+            paste_keys("kitty", &config(Shortcut::CtrlV, &[])),
+            ["Ctrl", "V"]
+        );
     }
 
     #[test]

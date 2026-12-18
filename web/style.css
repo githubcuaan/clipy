@@ -386,6 +386,22 @@ footer {
   display: none;
 }
 
+/* config.toml problems, between the search bar and the list */
+.config-error {
+  flex: none;
+  margin: 0;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--line);
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: 12px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.config-error[hidden] {
+  display: none;
+}
+
 /* Code colors */
 .syntax-keyword,
 .syntax-operator {

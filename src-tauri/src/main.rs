@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cliphist;
+mod config;
 mod highlight;
 mod paste;
 mod preview;
@@ -8,13 +9,37 @@ mod process;
 mod theme;
 
 use cliphist::Entry;
+use config::Config;
 use paste::PasteTarget;
 use preview::Preview;
 use serde::Serialize;
 use std::{collections::HashMap, env, sync::Mutex};
 use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
 
-struct PickerState(Mutex<Option<PasteTarget>>);
+struct AppState {
+    /// The window to paste into, captured each time the picker opens.
+    target: Mutex<Option<PasteTarget>>,
+    /// Reloaded each time the picker opens, so edits apply without a restart.
+    config: Mutex<config::Loaded>,
+}
+
+impl AppState {
+    fn config(&self) -> Result<Config, String> {
+        Ok(self.lock_config()?.config.clone())
+    }
+
+    fn lock_config(&self) -> Result<std::sync::MutexGuard<'_, config::Loaded>, String> {
+        self.config.lock().map_err(|error| error.to_string())
+    }
+
+    fn target(&self) -> Result<Option<PasteTarget>, String> {
+        Ok(self
+            .target
+            .lock()
+            .map_err(|error| error.to_string())?
+            .clone())
+    }
+}
 
 #[derive(Serialize)]
 struct PasteInfo {
@@ -48,41 +73,58 @@ fn delete_entry(line: String) -> Result<(), String> {
 fn choose_entry(
     line: String,
     window: WebviewWindow,
-    state: State<'_, PickerState>,
+    state: State<'_, AppState>,
 ) -> Result<(), String> {
     let bytes = cliphist::decode(&line)?;
     let mime = preview::image_type(&bytes).unwrap_or("text/plain;charset=utf-8");
     cliphist::copy_to_clipboard(&bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
-    if let Some(target) = state.0.lock().map_err(|error| error.to_string())?.clone() {
-        paste::paste_into(target);
+    if let Some(target) = state.target()? {
+        paste::paste_into(target, state.config()?);
     }
     Ok(())
 }
 
 #[tauri::command]
-fn paste_info(state: State<'_, PickerState>) -> Result<PasteInfo, String> {
-    let target = state.0.lock().map_err(|error| error.to_string())?.clone();
-    let terminals = env::var("CLIPY_TERMINAL_CLASSES").unwrap_or_default();
-    let shortcut = env::var("CLIPY_PASTE_SHORTCUT").unwrap_or_else(|_| "auto".into());
+fn paste_info(state: State<'_, AppState>) -> Result<PasteInfo, String> {
+    let target = state.target()?;
+    let config = state.config()?;
     Ok(PasteInfo {
         keys: target
             .as_ref()
-            .map(|target| paste::paste_keys(&target.class, &terminals, &shortcut))
+            .map(|target| paste::paste_keys(&target.class, &config))
             .unwrap_or_default(),
         class: target.map(|target| target.class),
-        autopaste: paste::autopaste_enabled(),
+        autopaste: config.autopaste,
     })
 }
 
 #[tauri::command]
-fn scheme_colors() -> HashMap<String, String> {
-    theme::scheme_colors()
+fn scheme_colors(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
+    Ok(theme::scheme_colors(state.config()?.scheme_file.as_deref()))
+}
+
+/// Problems found in config.toml, for the picker to show.
+#[tauri::command]
+fn config_errors(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    Ok(state.lock_config()?.errors.clone())
 }
 
 #[tauri::command]
 fn hide_window(window: WebviewWindow) -> Result<(), String> {
     window.hide().map_err(|error| error.to_string())
+}
+
+fn fit_to_monitor(window: &WebviewWindow, ratio: f64) -> tauri::Result<()> {
+    if let Some(monitor) = window.current_monitor()? {
+        let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
+        window.set_size(Size::Logical(LogicalSize::new(
+            (size.width * ratio).max(480.0),
+            (size.height * ratio).max(320.0),
+        )))?;
+        window.center()?;
+    }
+    Ok(())
 }
 
 fn main() {
@@ -93,37 +135,37 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                if window.is_visible().unwrap_or(false) {
-                    let _ = window.hide();
-                } else {
-                    // Read the focused window before showing ours takes focus.
-                    let target = paste::active_target();
-                    if let Ok(mut state) = app.state::<PickerState>().0.lock() {
-                        *state = target;
-                    }
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                    let _ = window.emit("clipy-opened", ());
-                }
+            let Some(window) = app.get_webview_window("main") else {
+                return;
+            };
+            if window.is_visible().unwrap_or(false) {
+                let _ = window.hide();
+                return;
             }
+            // Read the focused window before showing ours takes focus.
+            let target = paste::active_target();
+            let state = app.state::<AppState>();
+            if let Ok(mut slot) = state.target.lock() {
+                *slot = target;
+            }
+            let loaded = config::load();
+            let _ = fit_to_monitor(&window, loaded.config.monitor_ratio);
+            if let Ok(mut slot) = state.config.lock() {
+                *slot = loaded;
+            }
+            let _ = window.show();
+            let _ = window.set_focus();
+            let _ = window.emit("clipy-opened", ());
         }))
         .setup(|app| {
-            app.manage(PickerState(Mutex::new(paste::active_target())));
-            let ratio = env::var("CLIPY_MONITOR_RATIO")
-                .ok()
-                .and_then(|value| value.parse::<f64>().ok())
-                .filter(|value| value.is_finite() && *value > 0.0 && *value <= 1.0)
-                .unwrap_or(0.5);
+            let loaded = config::load();
+            let ratio = loaded.config.monitor_ratio;
+            app.manage(AppState {
+                target: Mutex::new(paste::active_target()),
+                config: Mutex::new(loaded),
+            });
             if let Some(window) = app.get_webview_window("main") {
-                if let Some(monitor) = window.current_monitor()? {
-                    let size = monitor.size().to_logical::<f64>(monitor.scale_factor());
-                    window.set_size(Size::Logical(LogicalSize::new(
-                        (size.width * ratio).max(480.0),
-                        (size.height * ratio).max(320.0),
-                    )))?;
-                    window.center()?;
-                }
+                fit_to_monitor(&window, ratio)?;
                 window.show()?;
                 window.set_focus()?;
             }
@@ -136,6 +178,7 @@ fn main() {
             choose_entry,
             paste_info,
             scheme_colors,
+            config_errors,
             hide_window
         ])
         .run(tauri::generate_context!())

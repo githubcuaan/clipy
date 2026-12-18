@@ -1,15 +1,4 @@
-use std::{collections::HashMap, env, path::PathBuf};
-
-fn scheme_path() -> Option<PathBuf> {
-    if let Some(path) = env::var_os("CLIPY_SCHEME_FILE") {
-        return Some(PathBuf::from(path));
-    }
-    let state = env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/state")))?;
-    Some(state.join("caelestia/scheme.json"))
-}
+use std::{collections::HashMap, path::Path};
 
 /// Extract the six-digit hex entries of the "colours" object in a Caelestia scheme.
 fn parse_scheme(bytes: &[u8]) -> HashMap<String, String> {
@@ -27,9 +16,8 @@ fn parse_scheme(bytes: &[u8]) -> HashMap<String, String> {
 }
 
 /// Colours of the current scheme, or none when it is missing or unreadable.
-pub fn scheme_colors() -> HashMap<String, String> {
-    scheme_path()
-        .and_then(|path| std::fs::read(path).ok())
+pub fn scheme_colors(path: Option<&Path>) -> HashMap<String, String> {
+    path.and_then(|path| std::fs::read(path).ok())
         .map(|bytes| parse_scheme(&bytes))
         .unwrap_or_default()
 }

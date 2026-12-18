@@ -23,7 +23,7 @@ test("reopening selects and shows the newest entry", async () => {
   for (const selector of [
     "#query", "#items", "#count", "#empty", "#preview-content",
     "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
-    "#paste-keys",
+    "#paste-keys", "#config-error",
   ]) elements.set(selector, new Element());
 
   const events = {};

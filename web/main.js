@@ -16,6 +16,7 @@ const pasteBar = document.querySelector("#paste-bar");
 const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
+const configError = document.querySelector("#config-error");
 let entries = [];
 let filtered = [];
 let selected = 0;
@@ -134,6 +135,20 @@ async function refreshScheme() {
   }
 }
 
+// Problems in config.toml stay visible until the file is fixed; the picker
+// keeps working with the defaults meanwhile.
+async function refreshConfigErrors() {
+  let errors = [];
+  try {
+    errors = await invoke("config_errors");
+  } catch (reason) {
+    errors = [String(reason)];
+  }
+  const list = Array.isArray(errors) ? errors : [];
+  configError.textContent = list.join("\n");
+  configError.hidden = list.length === 0;
+}
+
 async function refreshPasteInfo() {
   try {
     const info = await invoke("paste_info");
@@ -201,7 +216,9 @@ listen("clipy-opened", () => {
   refresh(true);
   refreshPasteInfo();
   refreshScheme();
+  refreshConfigErrors();
 });
 refresh();
 refreshPasteInfo();
 refreshScheme();
+refreshConfigErrors();
