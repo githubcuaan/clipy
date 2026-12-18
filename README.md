@@ -48,7 +48,8 @@ clipy --version  # print version
 ```
 
 Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, and Escape to
-hide. Opening clipy again refreshes the list.
+hide. Opening clipy again refreshes the list. The footer shows the main keys;
+press `?` on an empty search (or F1) for all of them.
 
 Start the search with `img:`, `code:`, `url:` or `text:` to show only that
 type of entry, for example `code: fetch`. The type comes from the first ~100

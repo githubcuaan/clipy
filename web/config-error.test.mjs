@@ -23,7 +23,7 @@ test("config.toml problems are shown until they are fixed", async () => {
   for (const selector of [
     "#query", "#items", "#count", "#empty", "#preview-content",
     "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
-    "#paste-keys", "#config-error",
+    "#paste-keys", "#config-error", "#help",
   ]) elements.set(selector, new Element());
 
   const events = {};

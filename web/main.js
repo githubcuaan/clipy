@@ -17,6 +17,8 @@ const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
 const configError = document.querySelector("#config-error");
+const help = document.querySelector("#help");
+help.hidden = true;
 // History rows come from cliphist ({ line, label, kind }); pinned rows from
 // pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
 let history = [];
@@ -305,8 +307,29 @@ query.addEventListener("input", () => {
   selected = 0;
   draw();
 });
+// "?" types into the search when there is one, so it only opens help on an
+// empty search. F1 always works.
+function isHelpKey(event) {
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  return event.key === "F1" || (event.key === "?" && query.value === "");
+}
+
+function setHelp(open) {
+  help.hidden = !open;
+  if (!open) query.focus();
+}
+
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  if (!help.hidden) {
+    // While help is open, keys only close it; nothing reaches the list.
+    event.preventDefault();
+    if (event.key === "Escape" || isHelpKey(event)) setHelp(false);
+    return;
+  }
+  if (isHelpKey(event)) {
+    event.preventDefault();
+    setHelp(true);
+  } else if (event.key === "Escape") {
     event.preventDefault();
     invoke("hide_window").catch(showError);
   } else if (navigationDirection(event) !== 0) {
@@ -336,7 +359,9 @@ document.addEventListener("keyup", (event) => {
   if (navigationDirection(event) !== 0) loadPreview();
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
+help.addEventListener("click", () => setHelp(false));
 listen("clipy-opened", () => {
+  help.hidden = true;
   marked = [];
   query.value = "";
   selected = 0;

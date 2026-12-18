@@ -22,7 +22,7 @@ test("moving the selection is immediate; the preview waits until movement stops"
   for (const selector of [
     "#query", "#items", "#count", "#empty", "#preview-content",
     "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
-    "#paste-keys", "#config-error",
+    "#paste-keys", "#config-error", "#help",
   ]) elements.set(selector, new Element());
 
   const documentHandlers = {};
