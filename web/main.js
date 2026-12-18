@@ -17,8 +17,13 @@ const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
 const configError = document.querySelector("#config-error");
-let entries = [];
+// History rows come from cliphist ({ line, label, kind }); pinned rows from
+// pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
+let history = [];
+let pinned = [];
 let filtered = [];
+// The <li> of each filtered entry, by index. Section headers are not in here.
+let rows = [];
 let selected = 0;
 let previewRequest = 0;
 let previewTimer;
@@ -27,25 +32,48 @@ const KIND_ICONS = { image: "▧", binary: "▣", url: "↗", code: "‹›", te
 // Key repeat fires every ~30ms, so this only elapses once movement stops.
 const PREVIEW_DELAY_MS = 120;
 
+// Arguments that identify an entry to the backend commands.
+function source(item) {
+  return item.pin ? { pin: item.pin } : { line: item.line };
+}
+
+function identity(item) {
+  return item.pin ? `pin:${item.pin}` : `line:${item.line}`;
+}
+
 function showError(reason) {
   const message = String(reason);
-  // The entry was removed from cliphist after our list was loaded.
-  if (/id \d+ not found/.test(message)) {
+  // The entry was removed (from cliphist or pins.json) after the list was loaded.
+  if (/(id \d+|pin \S+) not found/.test(message)) {
     refresh();
     return;
   }
   error.textContent = message;
 }
 
-function draw() {
-  filtered = filterEntries(entries, query.value);
+function sectionHeader(title) {
+  const header = document.createElement("li");
+  header.className = "section";
+  header.setAttribute("role", "presentation");
+  header.textContent = title;
+  return header;
+}
+
+// `keep` is the identity of an entry to keep selected if it is still listed.
+function draw(keep = null) {
+  const pinMatches = filterEntries(pinned, query.value);
+  filtered = [...pinMatches, ...filterEntries(history, query.value)];
+  const kept = keep ? filtered.findIndex((item) => identity(item) === keep) : -1;
+  if (kept >= 0) selected = kept;
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
+  const total = pinned.length + history.length;
   const { kind } = parseQuery(query.value);
-  count.textContent = `${filtered.length} / ${entries.length}${kind ? ` · ${kind}` : ""}`;
+  count.textContent = `${filtered.length} / ${total}${kind ? ` · ${kind}` : ""}`;
   empty.hidden = filtered.length !== 0;
   highlighted = null;
-  items.replaceChildren(...filtered.map((item, index) => {
+  rows = filtered.map((item, index) => {
     const row = document.createElement("li");
+    if (item.pin) row.className = "pinned";
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", "false");
     const button = document.createElement("button");
@@ -71,24 +99,44 @@ function draw() {
     const remove = document.createElement("button");
     remove.className = "delete";
     remove.textContent = "×";
-    remove.setAttribute("aria-label", `Delete ${item.label}`);
-    remove.addEventListener("click", async () => {
-      try {
-        await invoke("delete_entry", { line: item.line });
-        await refresh();
-      } catch (reason) {
-        showError(reason);
-      }
-    });
+    remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
+    remove.addEventListener("click", () => deleteEntry(item));
     row.append(button, remove);
     return row;
-  }));
+  });
+  const historyRows = rows.slice(pinMatches.length);
+  items.replaceChildren(...(pinMatches.length === 0 ? rows : [
+    sectionHeader("Pinned"),
+    ...rows.slice(0, pinMatches.length),
+    ...(historyRows.length ? [sectionHeader("History"), ...historyRows] : []),
+  ]));
   updateSelection();
+}
+
+async function deleteEntry(item) {
+  if (!item) return;
+  try {
+    await invoke("delete_entry", source(item));
+    await refresh();
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Ctrl-S: pin a history entry (or unpin it if already pinned); unpin a pin.
+async function togglePin(item) {
+  if (!item) return;
+  try {
+    await invoke("toggle_pin", source(item));
+    await refresh(false, item.pin ? null : identity(item));
+  } catch (reason) {
+    showError(reason);
+  }
 }
 
 // Light: mark the selected row, touching only the old and new rows.
 function highlightSelection() {
-  const row = items.children[selected] ?? null;
+  const row = rows[selected] ?? null;
   if (row === highlighted) return;
   highlighted?.setAttribute("aria-selected", "false");
   row?.setAttribute("aria-selected", "true");
@@ -123,7 +171,7 @@ function loadPreview() {
     preview.textContent = "No entry selected.";
     return;
   }
-  invoke("preview_entry", { line: item.line }).then((result) => {
+  invoke("preview_entry", source(item)).then((result) => {
     if (request !== previewRequest) return;
     renderPreview(preview, language, result, meta);
   }).catch((reason) => {
@@ -171,21 +219,27 @@ async function refreshPasteInfo() {
   }
 }
 
-async function refresh(resetScroll = false) {
+async function refresh(resetScroll = false, keep = null) {
   error.textContent = "";
-  try {
-    entries = await invoke("list_entries");
-    draw();
-    if (resetScroll) items.scrollTop = 0;
-  } catch (reason) {
-    showError(reason);
-  }
+  // A broken pins.json must not hide the history, and the other way round.
+  const [historyResult, pinsResult] = await Promise.allSettled([
+    invoke("list_entries"),
+    invoke("list_pins"),
+  ]);
+  history = historyResult.status === "fulfilled" ? historyResult.value : [];
+  const pins = pinsResult.status === "fulfilled" ? pinsResult.value : [];
+  pinned = (Array.isArray(pins) ? pins : [])
+    .map(({ id, label, kind }) => ({ pin: id, label, kind }));
+  draw(keep);
+  if (resetScroll) items.scrollTop = 0;
+  if (historyResult.status === "rejected") showError(historyResult.reason);
+  if (pinsResult.status === "rejected") showError(pinsResult.reason);
 }
 
 async function choose(item, mode = "paste") {
   if (!item) return;
   try {
-    await invoke("choose_entry", { line: item.line, mode });
+    await invoke("choose_entry", { ...source(item), mode });
   } catch (reason) {
     showError(reason);
   }
@@ -211,8 +265,10 @@ document.addEventListener("keydown", (event) => {
     choose(filtered[selected], chooseMode(event));
   } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
-    const item = filtered[selected];
-    if (item) invoke("delete_entry", { line: item.line }).then(refresh).catch(showError);
+    deleteEntry(filtered[selected]);
+  } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    togglePin(filtered[selected]);
   }
 });
 // Releasing the navigation key means movement stopped: preview without waiting.

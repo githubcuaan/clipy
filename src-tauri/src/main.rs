@@ -4,6 +4,7 @@ mod cliphist;
 mod config;
 mod highlight;
 mod paste;
+mod pins;
 mod plain;
 mod preview;
 mod process;
@@ -12,6 +13,7 @@ mod theme;
 use cliphist::Entry;
 use config::Config;
 use paste::PasteTarget;
+use pins::{PinEntry, Pins};
 use preview::Preview;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, env, sync::Mutex};
@@ -22,6 +24,8 @@ struct AppState {
     target: Mutex<Option<PasteTarget>>,
     /// Reloaded each time the picker opens, so edits apply without a restart.
     config: Mutex<config::Loaded>,
+    /// None when there is no data directory to keep pins in.
+    pins: Option<Pins>,
 }
 
 impl AppState {
@@ -33,12 +37,42 @@ impl AppState {
         self.config.lock().map_err(|error| error.to_string())
     }
 
+    fn pins(&self) -> Result<&Pins, String> {
+        self.pins
+            .as_ref()
+            .ok_or_else(|| "pins need $XDG_DATA_HOME or $HOME".to_owned())
+    }
+
     fn target(&self) -> Result<Option<PasteTarget>, String> {
         Ok(self
             .target
             .lock()
             .map_err(|error| error.to_string())?
             .clone())
+    }
+}
+
+/// A list row: a cliphist history line or a pin id. Commands take both as
+/// optional arguments, so history rows keep sending just `line`.
+enum Source {
+    History(String),
+    Pin(String),
+}
+
+impl Source {
+    fn from_args(line: Option<String>, pin: Option<String>) -> Result<Self, String> {
+        match (line, pin) {
+            (_, Some(id)) => Ok(Source::Pin(id)),
+            (Some(line), None) => Ok(Source::History(line)),
+            (None, None) => Err("no entry given".to_owned()),
+        }
+    }
+
+    fn bytes(&self, pins: Option<&Pins>) -> Result<Vec<u8>, String> {
+        match self {
+            Source::History(line) => cliphist::decode(line),
+            Source::Pin(id) => pins.ok_or("pins are unavailable")?.get(id)?.bytes(),
+        }
     }
 }
 
@@ -80,10 +114,16 @@ fn list_entries() -> Result<Vec<Entry>, String> {
 }
 
 #[tauri::command]
-async fn preview_entry(line: String) -> Result<Preview, String> {
+async fn preview_entry(
+    line: Option<String>,
+    pin: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Preview, String> {
+    let source = Source::from_args(line, pin)?;
+    let pins = state.pins.clone();
     // Decoding spawns cliphist and highlighting is CPU work; keep both off the UI thread.
     tauri::async_runtime::spawn_blocking(move || {
-        let bytes = cliphist::decode(&line)?;
+        let bytes = source.bytes(pins.as_ref())?;
         Ok(preview::preview_bytes(&bytes))
     })
     .await
@@ -91,19 +131,49 @@ async fn preview_entry(line: String) -> Result<Preview, String> {
 }
 
 #[tauri::command]
-fn delete_entry(line: String) -> Result<(), String> {
-    cliphist::delete(&line)
+/// Delete a history entry, or unpin a pin (its history entry, if any, stays).
+fn delete_entry(
+    line: Option<String>,
+    pin: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    match Source::from_args(line, pin)? {
+        Source::History(line) => cliphist::delete(&line),
+        Source::Pin(id) => state.pins()?.remove(&id),
+    }
+}
+
+#[tauri::command]
+fn list_pins(state: State<'_, AppState>) -> Result<Vec<PinEntry>, String> {
+    state.pins()?.list()
+}
+
+/// Pin a history entry, or unpin it if its content is already pinned.
+/// Returns whether the content is pinned afterwards.
+#[tauri::command]
+fn toggle_pin(
+    line: Option<String>,
+    pin: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    let pins = state.pins()?;
+    match Source::from_args(line, pin)? {
+        Source::History(line) => pins.toggle(&cliphist::decode(&line)?),
+        Source::Pin(id) => pins.remove(&id).map(|()| false),
+    }
 }
 
 #[tauri::command]
 fn choose_entry(
-    line: String,
+    line: Option<String>,
+    pin: Option<String>,
     mode: Option<ChooseMode>,
     window: WebviewWindow,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let mode = mode.unwrap_or_default();
-    let (bytes, mime) = clipboard_content(cliphist::decode(&line)?, mode);
+    let bytes = Source::from_args(line, pin)?.bytes(state.pins.as_ref())?;
+    let (bytes, mime) = clipboard_content(bytes, mode);
     cliphist::copy_to_clipboard(&bytes, mime)?;
     window.hide().map_err(|error| error.to_string())?;
     if let Some(target) = state.target()? {
@@ -190,6 +260,7 @@ fn main() {
             app.manage(AppState {
                 target: Mutex::new(paste::active_target()),
                 config: Mutex::new(loaded),
+                pins: Pins::default_location(),
             });
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_monitor(&window, ratio)?;
@@ -202,6 +273,8 @@ fn main() {
             list_entries,
             preview_entry,
             delete_entry,
+            list_pins,
+            toggle_pin,
             choose_entry,
             paste_info,
             scheme_colors,

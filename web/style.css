@@ -180,6 +180,25 @@ li {
 li:hover {
   background: var(--row-hover);
 }
+/* "Pinned" / "History" headers above the two parts of the list */
+li.section {
+  height: auto;
+  margin: 10px 8px 2px;
+  padding: 0 18px;
+  color: var(--faint);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+li.section:first-child {
+  margin-top: 4px;
+}
+li.section:hover {
+  background: none;
+}
+li.pinned .entry-icon {
+  color: var(--accent);
+}
 li[aria-selected="true"] {
   background: var(--row);
 }

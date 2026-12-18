@@ -1,5 +1,6 @@
 // Minimal DOM and Tauri stand-ins for loading main.js under node --test.
-// Each test file runs in its own process, so main.js is imported once per file.
+// Each test file runs in its own process and main.js is cached after the first
+// import, so call loadPicker() once per file.
 
 export class Element {
   children = [];

@@ -47,8 +47,8 @@ clipy            # show/hide the picker
 clipy --version  # print version
 ```
 
-Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Ctrl-D or × to
-delete, and Escape to hide. Opening clipy again refreshes the list.
+Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, and Escape to
+hide. Opening clipy again refreshes the list.
 
 Start the search with `img:`, `code:`, `url:` or `text:` to show only that
 type of entry, for example `code: fetch`. The type comes from the first ~100
@@ -61,6 +61,13 @@ line counts as text, and copied Markdown counts as text.
 | Shift-Enter | Paste as plain text: HTML entries lose their markup. |
 | Alt-Enter | Copy only, without pasting. |
 | Alt-1 … Alt-9 | Copy and paste the numbered row. |
+| Ctrl-S | Pin the entry to the top, or unpin it. |
+| Ctrl-D or × | Delete the entry; on a pinned entry, unpin it. |
+
+Pinned entries are listed above the history and are stored with their content
+in `~/.local/share/clipy/pins.json` (`$XDG_DATA_HOME/clipy/pins.json`), so
+they stay after cliphist forgets the original. Pinning content that is
+already pinned unpins it instead of adding a duplicate.
 
 clipy remembers the focused Hyprland window before opening, restores focus
 to it after selection, then sends the paste shortcut. In `auto` mode that is
