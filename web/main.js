@@ -1,5 +1,5 @@
 import { filterEntries } from "./search.mjs";
-import { navigationDirection } from "./keyboard.mjs";
+import { navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -52,8 +52,16 @@ function draw() {
     icon.className = "entry-icon";
     icon.textContent = item.label.startsWith("[[ binary data") ? "▧" : "≡";
     const label = document.createElement("span");
+    label.className = "entry-label";
     label.textContent = item.label;
     button.append(icon, label);
+    if (index < QUICK_PICKS) {
+      const shortcut = document.createElement("kbd");
+      shortcut.className = "entry-index";
+      shortcut.textContent = String(index + 1);
+      shortcut.setAttribute("aria-label", `Alt ${index + 1}`);
+      button.append(shortcut);
+    }
     button.addEventListener("click", () => choose(item));
     row.addEventListener("pointermove", () => {
       if (selected !== index) moveSelection(index);
@@ -193,6 +201,9 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     moveSelection(Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event))));
     highlighted?.scrollIntoView({ block: "nearest" });
+  } else if (quickPickIndex(event) >= 0) {
+    event.preventDefault();
+    choose(filtered[quickPickIndex(event)]);
   } else if (event.key === "Enter") {
     event.preventDefault();
     choose(filtered[selected]);
