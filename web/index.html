@@ -11,10 +11,20 @@
     <main class="app">
       <header class="search">
         <span class="brand-icon" aria-hidden="true">󰅏</span>
-        <label class="prompt" for="query">clipy <span class="chevron">&gt;</span></label>
-        <input id="query" type="search" placeholder="search clipboard history…" autocomplete="off" autofocus />
+        <label class="prompt" for="query"
+          >clipy <span class="chevron">&gt;</span></label
+        >
+        <input
+          id="query"
+          type="search"
+          placeholder="search clipboard history…"
+          autocomplete="off"
+          autofocus
+        />
         <span id="count" class="count" aria-live="polite"></span>
-        <button id="close" class="esc" aria-label="Close"><kbd>esc</kbd></button>
+        <button id="close" class="esc" aria-label="Close">
+          <kbd>esc</kbd>
+        </button>
       </header>
       <div class="body">
         <section class="results" aria-label="Clipboard history">
@@ -26,7 +36,9 @@
             <span id="language" class="chip"></span>
             <span id="meta" class="meta"></span>
           </div>
-          <div id="preview-content" class="preview-content">Select an entry to preview it.</div>
+          <div id="preview-content" class="preview-content">
+            Select an entry to preview it.
+          </div>
           <div class="paste-bar" id="paste-bar">
             <span id="paste-dot" class="dot" aria-hidden="true"></span>
             <span id="paste-target" class="paste-target"></span>

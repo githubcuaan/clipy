@@ -9,6 +9,7 @@
   --amber: #f0a43a;
   --amber-soft: rgba(240, 164, 58, .14);
   --danger: #f08a82;
+  --results-w: 430px;
   --danger-soft: rgba(240, 138, 130, .12);
   --kbd-bg: #1a1d21;
   --text-soft: #b4bac2;
@@ -75,7 +76,7 @@ kbd + kbd { margin-left: 4px; }
   position: absolute;
   left: 0;
   bottom: -1px;
-  width: 34%;
+  width: min(var(--results-w), 45%); /* khớp với .results */
   height: 2px;
   background: var(--amber);
 }
@@ -108,7 +109,7 @@ input::-webkit-search-cancel-button { display: none; }
 .body { display: flex; flex: 1; min-height: 0; }
 .results {
   display: flex;
-  flex: 0 0 430px;
+  flex: 0 0 var(--results-w);
   flex-direction: column;
   min-width: 0;
   max-width: 45%;
