@@ -22,7 +22,8 @@ test("reopening selects and shows the newest entry", async () => {
   const elements = new Map();
   for (const selector of [
     "#query", "#items", "#count", "#empty", "#preview-content",
-    "#language", "#error", "#close",
+    "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
+    "#paste-keys",
   ]) elements.set(selector, new Element());
 
   const events = {};
@@ -34,9 +35,15 @@ test("reopening selects and shows the newest entry", async () => {
   globalThis.window = {
     __TAURI__: {
       core: {
-        invoke: async (command) => command === "list_entries"
-          ? [{ line: "1", label: "newest" }, { line: "2", label: "older" }]
-          : { kind: "text", content: "preview" },
+        invoke: async (command) => {
+          if (command === "list_entries") {
+            return [{ line: "1", label: "newest" }, { line: "2", label: "older" }];
+          }
+          if (command === "paste_info") {
+            return { class: "kitty", autopaste: true, keys: ["Ctrl", "Shift", "V"] };
+          }
+          return { kind: "text", content: "preview", chars: 7, lines: 1 };
+        },
       },
       event: { listen: (name, handler) => { events[name] = handler; } },
     },
@@ -45,6 +52,10 @@ test("reopening selects and shows the newest entry", async () => {
   await new Promise(setImmediate);
 
   const items = elements.get("#items");
+  assert.equal(elements.get("#count").textContent, "2 / 2");
+  assert.equal(elements.get("#paste-target").textContent, "Paste into kitty");
+  assert.equal(elements.get("#paste-keys").children.length, 3);
+  assert.equal(elements.get("#meta").textContent, "1 line · 7 chars");
   items.children[1].dispatch("pointermove");
   assert.equal(items.children[1].getAttribute("aria-selected"), "true");
   items.scrollTop = 40;
