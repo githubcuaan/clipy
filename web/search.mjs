@@ -15,10 +15,47 @@ export function score(label, query) {
   return points;
 }
 
+// Query prefix → entry kind reported by the backend.
+const KIND_PREFIXES = {
+  img: "image",
+  image: "image",
+  code: "code",
+  url: "url",
+  link: "url",
+  text: "text",
+};
+
+// "code: fetch" → { kind: "code", text: "fetch" }. Unknown prefixes are search text.
+export function parseQuery(query) {
+  const match = /^\s*([a-z]+):\s*/i.exec(query);
+  const kind = match && KIND_PREFIXES[match[1].toLowerCase()];
+  return kind ? { kind, text: query.slice(match[0].length) } : { kind: null, text: query };
+}
+
+// Ranks below every label match, so text found in an image comes last.
+const OCR_RANK = -1e9;
+
+// Every query word appears in the OCR text. A fuzzy subsequence would match
+// almost any query against a screenful of text, so OCR needs whole words.
+function ocrMatches(ocr, text) {
+  if (!ocr) return false;
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = ocr.toLowerCase();
+  return words.length > 0 && words.every((word) => haystack.includes(word));
+}
+
+function rank(entry, text) {
+  const label = score(entry.label, text);
+  if (label !== null) return label;
+  return ocrMatches(entry.ocr, text) ? OCR_RANK : null;
+}
+
 export function filterEntries(entries, query) {
-  return entries.map((entry, index) => ({
-    entry, index, rank: score(entry.label, query),
-  })).filter(({ rank }) => rank !== null)
+  const { kind, text } = parseQuery(query);
+  return entries
+    .filter((entry) => !kind || entry.kind === kind)
+    .map((entry, index) => ({ entry, index, rank: rank(entry, text) }))
+    .filter(({ rank }) => rank !== null)
     .sort((a, b) => b.rank - a.rank || a.index - b.index)
     .map(({ entry }) => entry);
 }

@@ -107,12 +107,12 @@ fn target_is_focused(target: &PasteTarget) -> bool {
     active_target().as_ref() == Some(target)
 }
 
-/// Refocus `target` and, if autopaste is on, send its paste shortcut.
-/// Runs in the background so the picker can hide immediately.
-pub fn paste_into(target: PasteTarget, config: Config) {
+/// Refocus `target` and, if `send_shortcut` and autopaste are on, send its
+/// paste shortcut. Runs in the background so the picker can hide immediately.
+pub fn paste_into(target: PasteTarget, config: Config, send_shortcut: bool) {
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(50));
-        if !focus_target(&target) || !config.autopaste {
+        if !focus_target(&target) || !send_shortcut || !config.autopaste {
             return;
         }
         thread::sleep(Duration::from_secs_f64(config.delay));
@@ -136,6 +136,8 @@ mod tests {
             terminal_classes: terminals.iter().map(|name| name.to_string()).collect(),
             monitor_ratio: 0.5,
             scheme_file: None,
+            ocr: false,
+            ocr_languages: "eng".to_owned(),
         }
     }
 

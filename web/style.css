@@ -49,6 +49,7 @@ button {
 }
 
 .app {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -180,6 +181,38 @@ li {
 li:hover {
   background: var(--row-hover);
 }
+/* "Pinned" / "History" headers above the two parts of the list */
+li.section {
+  height: auto;
+  margin: 10px 8px 2px;
+  padding: 0 18px;
+  color: var(--faint);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+li.section:first-child {
+  margin-top: 4px;
+}
+li.section:hover {
+  background: none;
+}
+li.pinned .entry-icon {
+  color: var(--accent);
+}
+/* Entries marked with Tab */
+li.marked {
+  background: var(--accent-soft);
+}
+/* The kind icon turns into a check mark */
+li.marked .entry-icon {
+  color: var(--accent);
+  font-size: 0;
+}
+li.marked .entry-icon::before {
+  content: "✓";
+  font-size: 13px;
+}
 li[aria-selected="true"] {
   background: var(--row);
 }
@@ -209,10 +242,25 @@ li[aria-selected="true"]::before {
 li[aria-selected="true"] .entry {
   color: var(--text);
 }
-.entry span:last-child {
+.entry-label {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* Alt-1 … Alt-9 hint on the first rows */
+.entry-index {
+  flex: none;
+  min-width: 18px;
+  padding: 0 4px;
+  color: var(--faint);
+  border-bottom-width: 1px;
+  font-size: 10px;
+  line-height: 16px;
+}
+li[aria-selected="true"] .entry-index {
+  color: var(--dim);
 }
 .entry-icon {
   flex: none;
@@ -356,12 +404,17 @@ footer {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 22px;
+  gap: 14px;
   height: 44px;
   padding: 0 24px;
+  overflow: hidden;
   border-top: 1px solid var(--line);
   color: var(--dim);
   font-size: 11px;
+}
+.hint {
+  flex: none;
+  white-space: nowrap;
 }
 .hint kbd {
   margin-right: 6px;
@@ -436,4 +489,82 @@ footer {
 }
 .syntax-punctuation {
   color: var(--syn-punctuation);
+}
+
+/* Overlays: help (? or F1) and actions (Ctrl-K) */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.overlay[hidden] {
+  display: none;
+}
+.overlay-card {
+  max-width: 620px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 22px 26px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.overlay h2 {
+  margin: 0 0 12px;
+  color: var(--text);
+  font-size: 13px;
+}
+.overlay h2 + .help-keys + h2 {
+  margin-top: 18px;
+}
+.help-keys {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 20px;
+  margin: 0;
+  font-size: 12px;
+}
+.help-keys dt {
+  color: var(--dim);
+  white-space: nowrap;
+}
+.help-keys dd {
+  margin: 0;
+  color: var(--text-soft);
+}
+.overlay code {
+  color: var(--accent);
+}
+.overlay-note {
+  margin: 18px 0 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+.actions-card {
+  width: min(420px, 100%);
+}
+.action-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.action-list li {
+  height: 36px;
+  margin: 2px 0;
+  padding: 0 14px;
+  color: var(--text-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.action-list li[aria-selected="true"] {
+  color: var(--text);
+}
+#error.status {
+  color: var(--accent);
 }

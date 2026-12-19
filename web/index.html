@@ -17,7 +17,7 @@
         <input
           id="query"
           type="search"
-          placeholder="search clipboard history…"
+          placeholder="search clipboard history…  (img: code: url: text:)"
           autocomplete="off"
           autofocus
         />
@@ -51,13 +51,56 @@
       </div>
       <footer>
         <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
-        <span class="hint"><kbd>↵</kbd> copy &amp; paste</span>
-        <span class="hint"><kbd>Ctrl</kbd><kbd>D</kbd> delete</span>
+        <span class="hint"><kbd>↵</kbd> paste</span>
+        <span class="hint"><kbd>Tab</kbd> mark</span>
+        <span class="hint"><kbd>?</kbd> help</span>
         <span class="footer-right">
           <span id="error" role="alert"></span>
           <span class="note">cliphist</span>
         </span>
       </footer>
+      <div id="help" class="overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+        <div class="overlay-card">
+          <h2 id="help-title">Keyboard shortcuts</h2>
+          <dl class="help-keys">
+            <dt><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Ctrl</kbd><kbd>P</kbd><kbd>N</kbd></dt>
+            <dd>Move the selection</dd>
+            <dt><kbd>↵</kbd></dt>
+            <dd>Copy and paste the selected entry</dd>
+            <dt><kbd>⇧</kbd><kbd>↵</kbd></dt>
+            <dd>Paste as plain text (HTML loses its markup)</dd>
+            <dt><kbd>Alt</kbd><kbd>↵</kbd></dt>
+            <dd>Copy only, don't paste</dd>
+            <dt><kbd>Alt</kbd><kbd>1</kbd>…<kbd>9</kbd></dt>
+            <dd>Copy and paste the numbered row</dd>
+            <dt><kbd>Tab</kbd> · <kbd>⇧</kbd><kbd>Tab</kbd></dt>
+            <dd>Mark and move down / up; <kbd>↵</kbd> then pastes all marked, one per line</dd>
+            <dt><kbd>Ctrl</kbd><kbd>K</kbd></dt>
+            <dd>Actions for the entry: open or clean a URL, format JSON, change case, base64, save or open an image</dd>
+            <dt><kbd>Ctrl</kbd><kbd>S</kbd></dt>
+            <dd>Pin to the top, or unpin</dd>
+            <dt><kbd>Ctrl</kbd><kbd>D</kbd></dt>
+            <dd>Delete the entry, or unpin a pinned one</dd>
+            <dt><kbd>Esc</kbd></dt>
+            <dd>Hide clipy</dd>
+          </dl>
+          <h2>Search filters</h2>
+          <dl class="help-keys">
+            <dt><code>img:</code> <code>code:</code> <code>url:</code> <code>text:</code></dt>
+            <dd>Show one type only, e.g. <code>code: fetch</code></dd>
+            <dt>Words in a screenshot</dt>
+            <dd>Find images by their text when OCR is on (<code>CLIPY_OCR=true</code>)</dd>
+          </dl>
+          <p class="overlay-note"><kbd>?</kbd> on an empty search, <kbd>F1</kbd> or <kbd>Esc</kbd> closes this</p>
+        </div>
+      </div>
+      <div id="actions" class="overlay" role="dialog" aria-modal="true" aria-labelledby="actions-title" hidden>
+        <div class="overlay-card actions-card">
+          <h2 id="actions-title">Actions</h2>
+          <ul id="action-list" class="action-list" role="listbox" aria-labelledby="actions-title"></ul>
+          <p class="overlay-note"><kbd>↵</kbd> run · <kbd>Alt</kbd><kbd>↵</kbd> copy only · <kbd>Esc</kbd> close</p>
+        </div>
+      </div>
     </main>
   </body>
 </html>

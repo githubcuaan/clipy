@@ -449,6 +449,12 @@ impl Language {
     }
 }
 
+/// Whether `text` looks like source code. Markdown counts as prose here: it is
+/// highlighted in the preview, but most copied Markdown is text, not code.
+pub fn is_code(text: &str) -> bool {
+    Language::detect(text).is_some_and(|language| !matches!(language, Language::Markdown))
+}
+
 pub fn highlight(text: &str) -> Option<(&'static str, Vec<Token>)> {
     let language = Language::detect(text)?;
     let config = language.config()?;

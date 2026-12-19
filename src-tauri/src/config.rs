@@ -31,6 +31,10 @@ pub struct Config {
     /// Picker size as a fraction of the monitor, in (0, 1].
     pub monitor_ratio: f64,
     pub scheme_file: Option<PathBuf>,
+    /// Read the text in screenshots with tesseract so search can find it.
+    pub ocr: bool,
+    /// Tesseract language codes joined with `+`, e.g. `eng+vie`.
+    pub ocr_languages: String,
 }
 
 /// A configuration together with the problems found while reading it.
@@ -45,6 +49,7 @@ struct File {
     paste: PasteFile,
     window: WindowFile,
     theme: ThemeFile,
+    ocr: OcrFile,
 }
 
 #[derive(Deserialize, Default)]
@@ -66,6 +71,21 @@ struct WindowFile {
 #[serde(default, deny_unknown_fields)]
 struct ThemeFile {
     scheme_file: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct OcrFile {
+    enabled: Option<bool>,
+    languages: Option<String>,
+}
+
+/// `eng`, `eng+vie`, `chi_sim`: tesseract's codes joined with `+`.
+fn valid_languages(value: &str) -> bool {
+    !value.is_empty()
+        && value.split('+').all(|code| {
+            !code.is_empty() && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        })
 }
 
 fn valid_delay(value: f64) -> bool {
@@ -135,7 +155,16 @@ fn resolve(text: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -> Loaded {
         terminal_classes: file.paste.terminal_classes.unwrap_or_default(),
         monitor_ratio: 0.5,
         scheme_file: default_scheme_file(var),
+        ocr: file.ocr.enabled.unwrap_or(false),
+        ocr_languages: "eng".to_owned(),
     };
+    match file.ocr.languages {
+        Some(value) if valid_languages(&value) => config.ocr_languages = value,
+        Some(value) => errors.push(format!(
+            "ocr.languages = \"{value}\": use tesseract codes joined with +, e.g. \"eng+vie\""
+        )),
+        None => {}
+    }
     match file.paste.delay {
         Some(value) if valid_delay(value) => config.delay = value,
         Some(value) => errors.push(format!("paste.delay = {value}: must be between 0 and 30")),
@@ -190,6 +219,12 @@ fn resolve(text: Option<&str>, var: &dyn Fn(&str) -> Option<String>) -> Loaded {
     }
     if let Some(value) = var("CLIPY_SCHEME_FILE") {
         config.scheme_file = Some(PathBuf::from(value));
+    }
+    if let Some(value) = var("CLIPY_OCR") {
+        config.ocr = value == "true";
+    }
+    if let Some(value) = var("CLIPY_OCR_LANGUAGES").filter(|value| valid_languages(value)) {
+        config.ocr_languages = value;
     }
 
     Loaded { config, errors }
@@ -246,6 +281,28 @@ mod tests {
             config.scheme_file,
             Some(PathBuf::from("/home/me/.local/state/caelestia/scheme.json"))
         );
+        assert!(!config.ocr, "OCR is opt-in");
+        assert_eq!(config.ocr_languages, "eng");
+    }
+
+    #[test]
+    fn ocr_settings_from_file_and_environment() {
+        let file = "[ocr]\nenabled = true\nlanguages = \"eng+vie\"\n";
+        let loaded = resolve_with(Some(file), &[]);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+        assert!(loaded.config.ocr);
+        assert_eq!(loaded.config.ocr_languages, "eng+vie");
+
+        let env = resolve_with(
+            Some(file),
+            &[("CLIPY_OCR", "false"), ("CLIPY_OCR_LANGUAGES", "deu")],
+        );
+        assert!(!env.config.ocr);
+        assert_eq!(env.config.ocr_languages, "deu");
+
+        let bad = resolve_with(Some("[ocr]\nlanguages = \"eng vie\"\n"), &[]);
+        assert_eq!(bad.errors.len(), 1);
+        assert_eq!(bad.config.ocr_languages, "eng");
     }
 
     #[test]

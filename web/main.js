@@ -1,5 +1,5 @@
-import { filterEntries } from "./search.mjs";
-import { navigationDirection } from "./keyboard.mjs";
+import { filterEntries, parseQuery } from "./search.mjs";
+import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -17,43 +17,108 @@ const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
 const configError = document.querySelector("#config-error");
-let entries = [];
+const help = document.querySelector("#help");
+const actionsMenu = document.querySelector("#actions");
+const actionList = document.querySelector("#action-list");
+help.hidden = true;
+actionsMenu.hidden = true;
+// The open Ctrl-K menu: { item, actions: [{ id, title }], index, rows }.
+let menu = null;
+// History rows come from cliphist ({ line, label, kind }); pinned rows from
+// pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
+let history = [];
+let pinned = [];
 let filtered = [];
+// The <li> of each filtered entry, by index. Section headers are not in here.
+let rows = [];
+// Entries marked with Tab, in the order they were marked. Kept while the
+// search changes; cleared when the picker reopens.
+let marked = [];
+let pasteInfo = null;
 let selected = 0;
 let previewRequest = 0;
 let previewTimer;
 let highlighted = null;
+const KIND_ICONS = { image: "▧", binary: "▣", url: "↗", code: "‹›", text: "≡" };
 // Key repeat fires every ~30ms, so this only elapses once movement stops.
 const PREVIEW_DELAY_MS = 120;
 
+// Arguments that identify an entry to the backend commands.
+function source(item) {
+  return item.pin ? { pin: item.pin } : { line: item.line };
+}
+
+function identity(item) {
+  return item.pin ? `pin:${item.pin}` : `line:${item.line}`;
+}
+
+// A confirmation (e.g. where an image was saved) in the error slot, not in red.
+function showStatus(message) {
+  error.className = "status";
+  error.textContent = message;
+}
+
 function showError(reason) {
   const message = String(reason);
-  // The entry was removed from cliphist after our list was loaded.
-  if (/id \d+ not found/.test(message)) {
+  error.className = "";
+  // The entry was removed (from cliphist or pins.json) after the list was loaded.
+  if (/(id \d+|pin \S+) not found/.test(message)) {
     refresh();
     return;
   }
   error.textContent = message;
 }
 
-function draw() {
-  filtered = filterEntries(entries, query.value);
+function isMarked(item) {
+  return marked.some((entry) => identity(entry) === identity(item));
+}
+
+function rowClass(item) {
+  return [item.pin ? "pinned" : "", isMarked(item) ? "marked" : ""].filter(Boolean).join(" ");
+}
+
+function sectionHeader(title) {
+  const header = document.createElement("li");
+  header.className = "section";
+  header.setAttribute("role", "presentation");
+  header.textContent = title;
+  return header;
+}
+
+// `keep` is the identity of an entry to keep selected if it is still listed.
+function draw(keep = null) {
+  const pinMatches = filterEntries(pinned, query.value);
+  filtered = [...pinMatches, ...filterEntries(history, query.value)];
+  const kept = keep ? filtered.findIndex((item) => identity(item) === keep) : -1;
+  if (kept >= 0) selected = kept;
   selected = Math.min(selected, Math.max(0, filtered.length - 1));
-  count.textContent = `${filtered.length} / ${entries.length}`;
+  // Marks on entries that no longer exist (deleted, unpinned) are dropped.
+  const listed = new Set([...pinned, ...history].map(identity));
+  marked = marked.filter((item) => listed.has(identity(item)));
+  showCount();
   empty.hidden = filtered.length !== 0;
   highlighted = null;
-  items.replaceChildren(...filtered.map((item, index) => {
+  rows = filtered.map((item, index) => {
     const row = document.createElement("li");
+    row.className = rowClass(item);
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", "false");
     const button = document.createElement("button");
     button.className = "entry";
     const icon = document.createElement("span");
     icon.className = "entry-icon";
-    icon.textContent = item.label.startsWith("[[ binary data") ? "▧" : "≡";
+    icon.textContent = KIND_ICONS[item.kind] ?? KIND_ICONS.text;
     const label = document.createElement("span");
+    label.className = "entry-label";
     label.textContent = item.label;
     button.append(icon, label);
+    if (index < QUICK_PICKS) {
+      const shortcut = document.createElement("kbd");
+      shortcut.className = "entry-index";
+      shortcut.textContent = String(index + 1);
+      shortcut.setAttribute("aria-label", `Alt ${index + 1}`);
+      button.append(shortcut);
+    }
     button.addEventListener("click", () => choose(item));
     row.addEventListener("pointermove", () => {
       if (selected !== index) moveSelection(index);
@@ -61,24 +126,68 @@ function draw() {
     const remove = document.createElement("button");
     remove.className = "delete";
     remove.textContent = "×";
-    remove.setAttribute("aria-label", `Delete ${item.label}`);
-    remove.addEventListener("click", async () => {
-      try {
-        await invoke("delete_entry", { line: item.line });
-        await refresh();
-      } catch (reason) {
-        showError(reason);
-      }
-    });
+    remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
+    remove.addEventListener("click", () => deleteEntry(item));
     row.append(button, remove);
     return row;
-  }));
+  });
+  const historyRows = rows.slice(pinMatches.length);
+  items.replaceChildren(...(pinMatches.length === 0 ? rows : [
+    sectionHeader("Pinned"),
+    ...rows.slice(0, pinMatches.length),
+    ...(historyRows.length ? [sectionHeader("History"), ...historyRows] : []),
+  ]));
   updateSelection();
+}
+
+async function deleteEntry(item) {
+  if (!item) return;
+  try {
+    await invoke("delete_entry", source(item));
+    await refresh();
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Ctrl-S: pin a history entry (or unpin it if already pinned); unpin a pin.
+async function togglePin(item) {
+  if (!item) return;
+  try {
+    await invoke("toggle_pin", source(item));
+    await refresh(false, item.pin ? null : identity(item));
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+function showCount() {
+  const total = pinned.length + history.length;
+  const { kind } = parseQuery(query.value);
+  count.textContent = `${filtered.length} / ${total}${kind ? ` · ${kind}` : ""}`
+    + (marked.length ? ` · ${marked.length} marked` : "");
+}
+
+// Tab: mark or unmark the selected entry, then move on like fzf.
+function toggleMark(step) {
+  const item = filtered[selected];
+  if (!item) return;
+  marked = isMarked(item)
+    ? marked.filter((entry) => identity(entry) !== identity(item))
+    : [...marked, item];
+  rows[selected].className = rowClass(item);
+  showCount();
+  showPasteBar();
+  const next = Math.max(0, Math.min(filtered.length - 1, selected + step));
+  if (next !== selected) {
+    moveSelection(next);
+    highlighted?.scrollIntoView({ block: "nearest" });
+  }
 }
 
 // Light: mark the selected row, touching only the old and new rows.
 function highlightSelection() {
-  const row = items.children[selected] ?? null;
+  const row = rows[selected] ?? null;
   if (row === highlighted) return;
   highlighted?.setAttribute("aria-selected", "false");
   row?.setAttribute("aria-selected", "true");
@@ -113,7 +222,7 @@ function loadPreview() {
     preview.textContent = "No entry selected.";
     return;
   }
-  invoke("preview_entry", { line: item.line }).then((result) => {
+  invoke("preview_entry", source(item)).then((result) => {
     if (request !== previewRequest) return;
     renderPreview(preview, language, result, meta);
   }).catch((reason) => {
@@ -149,33 +258,58 @@ async function refreshConfigErrors() {
   configError.hidden = list.length === 0;
 }
 
+function showPasteBar() {
+  if (!pasteInfo) return;
+  const armed = Boolean(pasteInfo.class) && pasteInfo.autopaste;
+  const what = marked.length ? `${marked.length} entries` : "";
+  pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
+  pasteTarget.textContent = armed
+    ? `Paste ${what ? `${what} ` : ""}into ${pasteInfo.class}`
+    : `Copy ${what ? `${what} ` : ""}to clipboard`;
+  pasteKeys.replaceChildren(...(armed ? pasteInfo.keys : []).map(key));
+}
+
 async function refreshPasteInfo() {
   try {
-    const info = await invoke("paste_info");
-    const armed = Boolean(info.class) && info.autopaste;
-    pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
-    pasteTarget.textContent = armed ? `Paste into ${info.class}` : "Copy to clipboard";
-    pasteKeys.replaceChildren(...(armed ? info.keys : []).map(key));
+    pasteInfo = await invoke("paste_info");
+    showPasteBar();
   } catch (reason) {
     showError(reason);
   }
 }
 
-async function refresh(resetScroll = false) {
+async function refresh(resetScroll = false, keep = null) {
   error.textContent = "";
-  try {
-    entries = await invoke("list_entries");
-    draw();
-    if (resetScroll) items.scrollTop = 0;
-  } catch (reason) {
-    showError(reason);
-  }
+  // A broken pins.json must not hide the history, and the other way round.
+  const [historyResult, pinsResult] = await Promise.allSettled([
+    invoke("list_entries"),
+    invoke("list_pins"),
+  ]);
+  history = historyResult.status === "fulfilled" ? historyResult.value : [];
+  const pins = pinsResult.status === "fulfilled" ? pinsResult.value : [];
+  pinned = (Array.isArray(pins) ? pins : [])
+    .map(({ id, label, kind }) => ({ pin: id, label, kind }));
+  draw(keep);
+  if (resetScroll) items.scrollTop = 0;
+  if (historyResult.status === "rejected") showError(historyResult.reason);
+  if (pinsResult.status === "rejected") showError(pinsResult.reason);
 }
 
-async function choose(item) {
+async function choose(item, mode = "paste") {
   if (!item) return;
   try {
-    await invoke("choose_entry", { line: item.line });
+    await invoke("choose_entry", { ...source(item), mode });
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Enter with marked entries: copy them joined line by line, in marking order.
+async function chooseMarked(mode) {
+  try {
+    await invoke("choose_entries", { entries: marked.map(source), mode });
+    marked = [];
+    draw();
   } catch (reason) {
     showError(reason);
   }
@@ -185,29 +319,147 @@ query.addEventListener("input", () => {
   selected = 0;
   draw();
 });
+async function openActions(item) {
+  if (!item) return;
+  let actions;
+  try {
+    actions = await invoke("entry_actions", source(item));
+  } catch (reason) {
+    showError(reason);
+    return;
+  }
+  if (!Array.isArray(actions) || actions.length === 0) {
+    showError("No actions for this entry.");
+    return;
+  }
+  const rows = actions.map((action, index) => {
+    const row = document.createElement("li");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(index === 0));
+    row.textContent = action.title;
+    row.addEventListener("click", () => runAction(index, "paste"));
+    return row;
+  });
+  actionList.replaceChildren(...rows);
+  menu = { item, actions, index: 0, rows };
+  actionsMenu.hidden = false;
+}
+
+function closeActions() {
+  menu = null;
+  actionsMenu.hidden = true;
+  query.focus();
+}
+
+function moveInMenu(step) {
+  const next = Math.max(0, Math.min(menu.actions.length - 1, menu.index + step));
+  menu.rows[menu.index].setAttribute("aria-selected", "false");
+  menu.rows[next].setAttribute("aria-selected", "true");
+  menu.index = next;
+}
+
+async function runAction(index, mode) {
+  if (!menu) return;
+  const { item, actions } = menu;
+  closeActions();
+  try {
+    const outcome = await invoke("run_action", { ...source(item), action: actions[index].id, mode });
+    if (outcome?.kind === "saved") showStatus(`Saved ${outcome.path}`);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Keys while the Ctrl-K menu is open; none reach the list.
+function menuKeydown(event) {
+  event.preventDefault();
+  if (event.key === "Escape") closeActions();
+  else if (navigationDirection(event) !== 0) moveInMenu(navigationDirection(event));
+  else if (event.key === "Enter" && chooseMode(event)) {
+    runAction(menu.index, chooseMode(event) === "copy" ? "copy" : "paste");
+  }
+}
+
+// "?" types into the search when there is one, so it only opens help on an
+// empty search. F1 always works.
+function isHelpKey(event) {
+  if (event.ctrlKey || event.altKey || event.metaKey) return false;
+  return event.key === "F1" || (event.key === "?" && query.value === "");
+}
+
+function setHelp(open) {
+  help.hidden = !open;
+  if (!open) query.focus();
+}
+
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  if (menu) {
+    menuKeydown(event);
+    return;
+  }
+  if (!help.hidden) {
+    // While help is open, keys only close it; nothing reaches the list.
+    event.preventDefault();
+    if (event.key === "Escape" || isHelpKey(event)) setHelp(false);
+    return;
+  }
+  if (isHelpKey(event)) {
+    event.preventDefault();
+    setHelp(true);
+  } else if (event.key === "Escape") {
     event.preventDefault();
     invoke("hide_window").catch(showError);
   } else if (navigationDirection(event) !== 0) {
     event.preventDefault();
     moveSelection(Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event))));
     highlighted?.scrollIntoView({ block: "nearest" });
-  } else if (event.key === "Enter") {
+  } else if (quickPickIndex(event) >= 0) {
     event.preventDefault();
-    choose(filtered[selected]);
+    choose(filtered[quickPickIndex(event)]);
+  } else if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    toggleMark(event.shiftKey ? -1 : 1);
+  } else if (event.key === "Enter" && chooseMode(event)) {
+    event.preventDefault();
+    if (marked.length) chooseMarked(chooseMode(event));
+    else choose(filtered[selected], chooseMode(event));
   } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
-    const item = filtered[selected];
-    if (item) invoke("delete_entry", { line: item.line }).then(refresh).catch(showError);
+    deleteEntry(filtered[selected]);
+  } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    togglePin(filtered[selected]);
+  } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openActions(filtered[selected]);
   }
 });
 // Releasing the navigation key means movement stopped: preview without waiting.
 document.addEventListener("keyup", (event) => {
-  if (navigationDirection(event) !== 0) loadPreview();
+  if (!menu && navigationDirection(event) !== 0) loadPreview();
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
+// OCR results arrive one image at a time after the list is shown.
+listen("ocr-updated", ({ payload }) => {
+  if (payload?.kind === "error") {
+    refreshConfigErrors();
+    return;
+  }
+  const item = history.find((entry) => entry.line === payload?.line);
+  if (!item) return;
+  item.ocr = payload.text;
+  // Only a search can change; keep the selected entry where it is.
+  if (parseQuery(query.value).text.trim()) draw(filtered[selected] ? identity(filtered[selected]) : null);
+});
+help.addEventListener("click", () => setHelp(false));
+actionsMenu.addEventListener("click", (event) => {
+  if (event?.target === actionsMenu) closeActions();
+});
 listen("clipy-opened", () => {
+  help.hidden = true;
+  menu = null;
+  actionsMenu.hidden = true;
+  marked = [];
   query.value = "";
   selected = 0;
   items.scrollTop = 0;

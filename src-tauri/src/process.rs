@@ -37,3 +37,17 @@ pub fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>
         ))
     }
 }
+
+/// Start `program` without waiting for it, for openers like `xdg-open` whose
+/// child (a browser, a viewer) can outlive clipy. A thread reaps it.
+pub fn spawn_detached(program: &str, args: &[&str]) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("{program}: {error}"))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}

@@ -47,15 +47,73 @@ clipy            # show/hide the picker
 clipy --version  # print version
 ```
 
-Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, Enter to copy
-and paste, Ctrl-D or × to delete, and Escape to hide. Clicking an entry
-also copies it. Opening clipy again refreshes the list.
+Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, and Escape to
+hide. Opening clipy again refreshes the list. The footer shows the main keys;
+press `?` on an empty search (or F1) for all of them.
+
+Start the search with `img:`, `code:`, `url:` or `text:` to show only that
+type of entry, for example `code: fetch`. The type comes from the first ~100
+characters that `cliphist list` shows, so code that only starts on a later
+line counts as text, and copied Markdown counts as text.
+
+| Key | Action |
+| --- | --- |
+| Enter (or click) | Copy and paste the selected entry. |
+| Shift-Enter | Paste as plain text: HTML entries lose their markup. |
+| Alt-Enter | Copy only, without pasting. |
+| Alt-1 … Alt-9 | Copy and paste the numbered row. |
+| Tab / Shift-Tab | Mark or unmark the entry and move down / up. |
+| Ctrl-K | Actions for the entry (see below). |
+| Ctrl-S | Pin the entry to the top, or unpin it. |
+| Ctrl-D or × | Delete the entry; on a pinned entry, unpin it. |
+
+With entries marked, Enter (and Shift-Enter, Alt-Enter) copies all of them
+joined one per line, in the order they were marked, then pastes once. Images
+cannot be combined. Marks stay while you change the search and are cleared
+when the picker opens again.
+
+Ctrl-K opens a menu with the actions that fit the selected entry. Text
+actions copy and paste the result like Enter (Alt-Enter in the menu only
+copies):
+
+| Entry | Actions |
+| --- | --- |
+| URL | Open in the browser (`xdg-open`); remove tracking parameters (`utm_*`, `fbclid`, `gclid`, …) when it has any. |
+| JSON | Format, minify. |
+| Base64 text | Decode, when it decodes to readable text. |
+| Any text | UPPERCASE, lowercase, snake_case, trim whitespace, remove blank lines, base64 encode. |
+| Image | Save to your Pictures folder, save and paste the file path, open in the image viewer (`xdg-open`). |
+
+Pinned entries are listed above the history and are stored with their content
+in `~/.local/share/clipy/pins.json` (`$XDG_DATA_HOME/clipy/pins.json`), so
+they stay after cliphist forgets the original. Pinning content that is
+already pinned unpins it instead of adding a duplicate.
 
 clipy remembers the focused Hyprland window before opening, restores focus
 to it after selection, then sends the paste shortcut. In `auto` mode that is
 Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If the original window
 is gone or focus changes before paste, clipy only copies and does not send a
 shortcut.
+
+### OCR
+
+With OCR on, clipy reads the text in clipboard images with `tesseract`, so
+typing a few words from a screenshot finds it (`img: words` searches only
+images). It is off by default; turn it on with `CLIPY_OCR=true` or in the
+config file:
+
+```toml
+[ocr]
+enabled = true
+languages = "eng+vie"   # tesseract language codes
+```
+
+Install `tesseract` and the language data you need (on Arch:
+`tesseract tesseract-data-eng tesseract-data-vie`). Images are read in the
+background, newest first, and the text is cached in `~/.cache/clipy/ocr.json`,
+so each image is read once. Search matches whole words in the image text and
+lists those matches after entries whose label matches. If tesseract or a
+language is missing, the banner under the search bar says so.
 
 ## Configuration
 
@@ -74,6 +132,8 @@ for a commented copy.
 | `paste.terminal_classes` | `[]` | `CLIPY_TERMINAL_CLASSES` | Extra terminal classes (comma-separated in the variable). |
 | `window.monitor_ratio` | `0.5` | `CLIPY_MONITOR_RATIO` | Picker size relative to the monitor. |
 | `theme.scheme_file` | `$XDG_STATE_HOME/caelestia/scheme.json` | `CLIPY_SCHEME_FILE` | Caelestia scheme for the app colours. |
+| `ocr.enabled` | `false` | `CLIPY_OCR` | Read text in images with tesseract for search. |
+| `ocr.languages` | `"eng"` | `CLIPY_OCR_LANGUAGES` | Tesseract language codes joined with `+`. |
 
 An environment variable, when set, wins over the file. If your terminal is not
 recognized, add its Hyprland class (from `hyprctl activewindow`) to
