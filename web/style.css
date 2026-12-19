@@ -491,8 +491,8 @@ footer {
   color: var(--syn-punctuation);
 }
 
-/* Help overlay (? or F1) */
-.help {
+/* Overlays: help (? or F1) and actions (Ctrl-K) */
+.overlay {
   position: absolute;
   inset: 0;
   z-index: 10;
@@ -503,10 +503,10 @@ footer {
   border-radius: 18px;
   background: rgba(0, 0, 0, 0.55);
 }
-.help[hidden] {
+.overlay[hidden] {
   display: none;
 }
-.help-card {
+.overlay-card {
   max-width: 620px;
   max-height: 100%;
   overflow: auto;
@@ -515,12 +515,12 @@ footer {
   border-radius: 14px;
   background: var(--bg);
 }
-.help h2 {
+.overlay h2 {
   margin: 0 0 12px;
   color: var(--text);
   font-size: 13px;
 }
-.help h2 + .help-keys + h2 {
+.overlay h2 + .help-keys + h2 {
   margin-top: 18px;
 }
 .help-keys {
@@ -538,11 +538,33 @@ footer {
   margin: 0;
   color: var(--text-soft);
 }
-.help code {
+.overlay code {
   color: var(--accent);
 }
-.help-close {
+.overlay-note {
   margin: 18px 0 0;
   color: var(--faint);
   font-size: 11px;
+}
+.actions-card {
+  width: min(420px, 100%);
+}
+.action-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.action-list li {
+  height: 36px;
+  margin: 2px 0;
+  padding: 0 14px;
+  color: var(--text-soft);
+  font-size: 12px;
+  cursor: pointer;
+}
+.action-list li[aria-selected="true"] {
+  color: var(--text);
+}
+#error.status {
+  color: var(--accent);
 }

@@ -23,7 +23,7 @@ export class Element {
 const SELECTORS = [
   "#query", "#items", "#count", "#empty", "#preview-content", "#language",
   "#error", "#close", "#meta", "#paste-bar", "#paste-target", "#paste-keys",
-  "#config-error", "#help",
+  "#config-error", "#help", "#actions", "#action-list",
 ];
 
 export const tick = () => new Promise(setImmediate);

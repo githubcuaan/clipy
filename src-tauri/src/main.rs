@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
 mod cliphist;
 mod config;
 mod highlight;
@@ -10,13 +11,19 @@ mod preview;
 mod process;
 mod theme;
 
+use actions::Action;
 use cliphist::Entry;
 use config::Config;
 use paste::PasteTarget;
 use pins::{PinEntry, Pins};
 use preview::Preview;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, env, sync::Mutex};
+use std::{
+    collections::HashMap,
+    env, fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
 
 struct AppState {
@@ -222,6 +229,144 @@ fn choose_entries(
     deliver(&bytes, "text/plain;charset=utf-8", mode, &window, &state)
 }
 
+#[derive(Serialize)]
+struct ActionItem {
+    id: Action,
+    title: &'static str,
+}
+
+/// The Ctrl-K menu for an entry: only actions that apply to its content.
+#[tauri::command]
+async fn entry_actions(
+    line: Option<String>,
+    pin: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ActionItem>, String> {
+    let source = Source::from_args(line, pin)?;
+    let pins = state.pins.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = source.bytes(pins.as_ref())?;
+        Ok(actions::available(&bytes)
+            .into_iter()
+            .map(|id| ActionItem {
+                id,
+                title: id.title(),
+            })
+            .collect())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// What happened after an action. `Saved` keeps the picker open to show it.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+enum ActionOutcome {
+    Done,
+    Saved { path: String },
+}
+
+fn pictures_dir() -> Result<PathBuf, String> {
+    let from_xdg = process::run("xdg-user-dir", &["PICTURES"], None)
+        .ok()
+        .map(|out| PathBuf::from(String::from_utf8_lossy(&out).trim()))
+        .filter(|path| path.is_absolute());
+    from_xdg
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join("Pictures")))
+        .ok_or_else(|| "no Pictures directory: set $HOME".to_owned())
+}
+
+fn cache_dir() -> Result<PathBuf, String> {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+        .map(|base| base.join("clipy"))
+        .ok_or_else(|| "no cache directory: set $HOME".to_owned())
+}
+
+/// Write an image as `clipy-<date>.<ext>` in `dir`, never over an existing file.
+fn save_image(bytes: &[u8], dir: &Path) -> Result<PathBuf, String> {
+    let mime = preview::image_type(bytes).ok_or("not an image")?;
+    let extension = mime.trim_start_matches("image/");
+    let stamp = process::run("date", &["+%Y%m%d-%H%M%S"], None)
+        .map(|out| String::from_utf8_lossy(&out).trim().to_owned())
+        .unwrap_or_else(|_| "image".to_owned());
+    fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+    let mut path = dir.join(format!("clipy-{stamp}.{extension}"));
+    for n in 2.. {
+        if !path.exists() {
+            break;
+        }
+        path = dir.join(format!("clipy-{stamp}-{n}.{extension}"));
+    }
+    fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(path)
+}
+
+/// Run a Ctrl-K action. Text actions copy and paste their result like Enter
+/// (`mode` copy only copies); open actions hand off to `xdg-open`.
+#[tauri::command]
+fn run_action(
+    line: Option<String>,
+    pin: Option<String>,
+    action: Action,
+    mode: Option<ChooseMode>,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+) -> Result<ActionOutcome, String> {
+    let mode = match mode.unwrap_or_default() {
+        ChooseMode::Copy => ChooseMode::Copy,
+        ChooseMode::Paste | ChooseMode::Plain => ChooseMode::Paste,
+    };
+    let bytes = Source::from_args(line, pin)?.bytes(state.pins.as_ref())?;
+    match action {
+        Action::SaveImage => {
+            let path = save_image(&bytes, &pictures_dir()?)?;
+            Ok(ActionOutcome::Saved {
+                path: path.display().to_string(),
+            })
+        }
+        Action::CopyImagePath => {
+            let path = save_image(&bytes, &pictures_dir()?)?;
+            let text = path.display().to_string();
+            deliver(
+                text.as_bytes(),
+                "text/plain;charset=utf-8",
+                mode,
+                &window,
+                &state,
+            )?;
+            Ok(ActionOutcome::Done)
+        }
+        Action::OpenImage => {
+            let path = save_image(&bytes, &cache_dir()?)?;
+            process::spawn_detached("xdg-open", &[&path.display().to_string()])?;
+            window.hide().map_err(|error| error.to_string())?;
+            Ok(ActionOutcome::Done)
+        }
+        Action::OpenUrl => {
+            let text = String::from_utf8_lossy(&bytes);
+            let url = actions::url_of(&text).ok_or("this entry is not a URL")?;
+            process::spawn_detached("xdg-open", &[url])?;
+            window.hide().map_err(|error| error.to_string())?;
+            Ok(ActionOutcome::Done)
+        }
+        _ => {
+            let text = std::str::from_utf8(&bytes).map_err(|_| "this entry is not text")?;
+            let result = actions::transform(action, text)?;
+            deliver(
+                result.as_bytes(),
+                "text/plain;charset=utf-8",
+                mode,
+                &window,
+                &state,
+            )?;
+            Ok(ActionOutcome::Done)
+        }
+    }
+}
+
 /// Put `bytes` on the clipboard, hide the picker and paste into the target.
 fn deliver(
     bytes: &[u8],
@@ -333,6 +478,8 @@ fn main() {
             toggle_pin,
             choose_entry,
             choose_entries,
+            entry_actions,
+            run_action,
             paste_info,
             scheme_colors,
             config_errors,
@@ -392,6 +539,24 @@ mod tests {
         let binary = vec![0xff, 0xfe, 0x00];
         let error = combined_text(vec![binary], ChooseMode::Paste).unwrap_err();
         assert!(error.contains("Binary"), "{error}");
+    }
+
+    #[test]
+    fn saved_images_never_replace_an_existing_file() {
+        let dir = env::temp_dir().join(format!("clipy-save-{}", std::process::id()));
+        let png = b"\x89PNG\r\n\x1a\nrest";
+        let first = save_image(png, &dir).unwrap();
+        let second = save_image(png, &dir).unwrap();
+        assert_ne!(first, second);
+        assert_eq!(first.extension().unwrap(), "png");
+        assert!(first
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("clipy-"));
+        assert_eq!(fs::read(&second).unwrap(), png);
+        assert!(save_image(b"text", &dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -59,8 +59,8 @@
           <span class="note">cliphist</span>
         </span>
       </footer>
-      <div id="help" class="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
-        <div class="help-card">
+      <div id="help" class="overlay" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+        <div class="overlay-card">
           <h2 id="help-title">Keyboard shortcuts</h2>
           <dl class="help-keys">
             <dt><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Ctrl</kbd><kbd>P</kbd><kbd>N</kbd></dt>
@@ -75,6 +75,8 @@
             <dd>Copy and paste the numbered row</dd>
             <dt><kbd>Tab</kbd> · <kbd>⇧</kbd><kbd>Tab</kbd></dt>
             <dd>Mark and move down / up; <kbd>↵</kbd> then pastes all marked, one per line</dd>
+            <dt><kbd>Ctrl</kbd><kbd>K</kbd></dt>
+            <dd>Actions for the entry: open or clean a URL, format JSON, change case, base64, save or open an image</dd>
             <dt><kbd>Ctrl</kbd><kbd>S</kbd></dt>
             <dd>Pin to the top, or unpin</dd>
             <dt><kbd>Ctrl</kbd><kbd>D</kbd></dt>
@@ -87,7 +89,14 @@
             <dt><code>img:</code> <code>code:</code> <code>url:</code> <code>text:</code></dt>
             <dd>Show one type only, e.g. <code>code: fetch</code></dd>
           </dl>
-          <p class="help-close"><kbd>?</kbd> on an empty search, <kbd>F1</kbd> or <kbd>Esc</kbd> closes this</p>
+          <p class="overlay-note"><kbd>?</kbd> on an empty search, <kbd>F1</kbd> or <kbd>Esc</kbd> closes this</p>
+        </div>
+      </div>
+      <div id="actions" class="overlay" role="dialog" aria-modal="true" aria-labelledby="actions-title" hidden>
+        <div class="overlay-card actions-card">
+          <h2 id="actions-title">Actions</h2>
+          <ul id="action-list" class="action-list" role="listbox" aria-labelledby="actions-title"></ul>
+          <p class="overlay-note"><kbd>↵</kbd> run · <kbd>Alt</kbd><kbd>↵</kbd> copy only · <kbd>Esc</kbd> close</p>
         </div>
       </div>
     </main>

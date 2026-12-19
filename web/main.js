@@ -18,7 +18,12 @@ const pasteKeys = document.querySelector("#paste-keys");
 const error = document.querySelector("#error");
 const configError = document.querySelector("#config-error");
 const help = document.querySelector("#help");
+const actionsMenu = document.querySelector("#actions");
+const actionList = document.querySelector("#action-list");
 help.hidden = true;
+actionsMenu.hidden = true;
+// The open Ctrl-K menu: { item, actions: [{ id, title }], index, rows }.
+let menu = null;
 // History rows come from cliphist ({ line, label, kind }); pinned rows from
 // pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
 let history = [];
@@ -47,8 +52,15 @@ function identity(item) {
   return item.pin ? `pin:${item.pin}` : `line:${item.line}`;
 }
 
+// A confirmation (e.g. where an image was saved) in the error slot, not in red.
+function showStatus(message) {
+  error.className = "status";
+  error.textContent = message;
+}
+
 function showError(reason) {
   const message = String(reason);
+  error.className = "";
   // The entry was removed (from cliphist or pins.json) after the list was loaded.
   if (/(id \d+|pin \S+) not found/.test(message)) {
     refresh();
@@ -307,6 +319,67 @@ query.addEventListener("input", () => {
   selected = 0;
   draw();
 });
+async function openActions(item) {
+  if (!item) return;
+  let actions;
+  try {
+    actions = await invoke("entry_actions", source(item));
+  } catch (reason) {
+    showError(reason);
+    return;
+  }
+  if (!Array.isArray(actions) || actions.length === 0) {
+    showError("No actions for this entry.");
+    return;
+  }
+  const rows = actions.map((action, index) => {
+    const row = document.createElement("li");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(index === 0));
+    row.textContent = action.title;
+    row.addEventListener("click", () => runAction(index, "paste"));
+    return row;
+  });
+  actionList.replaceChildren(...rows);
+  menu = { item, actions, index: 0, rows };
+  actionsMenu.hidden = false;
+}
+
+function closeActions() {
+  menu = null;
+  actionsMenu.hidden = true;
+  query.focus();
+}
+
+function moveInMenu(step) {
+  const next = Math.max(0, Math.min(menu.actions.length - 1, menu.index + step));
+  menu.rows[menu.index].setAttribute("aria-selected", "false");
+  menu.rows[next].setAttribute("aria-selected", "true");
+  menu.index = next;
+}
+
+async function runAction(index, mode) {
+  if (!menu) return;
+  const { item, actions } = menu;
+  closeActions();
+  try {
+    const outcome = await invoke("run_action", { ...source(item), action: actions[index].id, mode });
+    if (outcome?.kind === "saved") showStatus(`Saved ${outcome.path}`);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Keys while the Ctrl-K menu is open; none reach the list.
+function menuKeydown(event) {
+  event.preventDefault();
+  if (event.key === "Escape") closeActions();
+  else if (navigationDirection(event) !== 0) moveInMenu(navigationDirection(event));
+  else if (event.key === "Enter" && chooseMode(event)) {
+    runAction(menu.index, chooseMode(event) === "copy" ? "copy" : "paste");
+  }
+}
+
 // "?" types into the search when there is one, so it only opens help on an
 // empty search. F1 always works.
 function isHelpKey(event) {
@@ -320,6 +393,10 @@ function setHelp(open) {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (menu) {
+    menuKeydown(event);
+    return;
+  }
   if (!help.hidden) {
     // While help is open, keys only close it; nothing reaches the list.
     event.preventDefault();
@@ -352,16 +429,24 @@ document.addEventListener("keydown", (event) => {
   } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     togglePin(filtered[selected]);
+  } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    openActions(filtered[selected]);
   }
 });
 // Releasing the navigation key means movement stopped: preview without waiting.
 document.addEventListener("keyup", (event) => {
-  if (navigationDirection(event) !== 0) loadPreview();
+  if (!menu && navigationDirection(event) !== 0) loadPreview();
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
 help.addEventListener("click", () => setHelp(false));
+actionsMenu.addEventListener("click", (event) => {
+  if (event?.target === actionsMenu) closeActions();
+});
 listen("clipy-opened", () => {
   help.hidden = true;
+  menu = null;
+  actionsMenu.hidden = true;
   marked = [];
   query.value = "";
   selected = 0;
