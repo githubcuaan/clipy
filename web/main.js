@@ -85,6 +85,71 @@ function sectionHeader(title) {
   return header;
 }
 
+// Building a row costs a few DOM nodes and listeners, so only the first
+// RENDER_BATCH rows exist at first; more are added on scroll or selection.
+const RENDER_BATCH = 100;
+// How close (px) to the bottom of the list before the next batch is added.
+const RENDER_MARGIN = 400;
+// Rows kept built beyond the selected one, so keyboard movement never waits.
+const RENDER_AHEAD = 20;
+let pinCount = 0;
+
+function makeRow(item, index) {
+  const row = document.createElement("li");
+  row.className = rowClass(item);
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", "false");
+  const button = document.createElement("button");
+  button.className = "entry";
+  const icon = document.createElement("span");
+  icon.className = "entry-icon";
+  icon.textContent = KIND_ICONS[item.kind] ?? KIND_ICONS.text;
+  const label = document.createElement("span");
+  label.className = "entry-label";
+  label.textContent = item.label;
+  button.append(icon, label);
+  if (index < QUICK_PICKS) {
+    const shortcut = document.createElement("kbd");
+    shortcut.className = "entry-index";
+    shortcut.textContent = String(index + 1);
+    shortcut.setAttribute("aria-label", `Alt ${index + 1}`);
+    button.append(shortcut);
+  }
+  button.addEventListener("click", () => choose(item));
+  row.addEventListener("pointermove", () => {
+    if (selected !== index) moveSelection(index);
+  });
+  const remove = document.createElement("button");
+  remove.className = "delete";
+  remove.textContent = "×";
+  remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
+  remove.addEventListener("click", () => deleteEntry(item));
+  row.append(button, remove);
+  return row;
+}
+
+// Make sure rows 0 … count-1 of `filtered` exist, with section headers where
+// the pinned and history groups start.
+function renderTo(count) {
+  const end = Math.min(count, filtered.length);
+  const fresh = [];
+  for (let index = rows.length; index < end; index++) {
+    if (pinCount > 0 && index === 0) fresh.push(sectionHeader("Pinned"));
+    if (pinCount > 0 && index === pinCount) fresh.push(sectionHeader("History"));
+    const row = makeRow(filtered[index], index);
+    rows.push(row);
+    fresh.push(row);
+  }
+  if (fresh.length) items.append(...fresh);
+}
+
+items.addEventListener("scroll", () => {
+  if (rows.length < filtered.length
+    && items.scrollTop + items.clientHeight >= items.scrollHeight - RENDER_MARGIN) {
+    renderTo(rows.length + RENDER_BATCH);
+  }
+});
+
 // `keep` is the identity of an entry to keep selected if it is still listed.
 function draw(keep = null) {
   const pinMatches = filterEntries(pinned, query.value);
@@ -98,45 +163,10 @@ function draw(keep = null) {
   showCount();
   empty.hidden = filtered.length !== 0;
   highlighted = null;
-  rows = filtered.map((item, index) => {
-    const row = document.createElement("li");
-    row.className = rowClass(item);
-    row.setAttribute("role", "option");
-    row.setAttribute("aria-selected", "false");
-    const button = document.createElement("button");
-    button.className = "entry";
-    const icon = document.createElement("span");
-    icon.className = "entry-icon";
-    icon.textContent = KIND_ICONS[item.kind] ?? KIND_ICONS.text;
-    const label = document.createElement("span");
-    label.className = "entry-label";
-    label.textContent = item.label;
-    button.append(icon, label);
-    if (index < QUICK_PICKS) {
-      const shortcut = document.createElement("kbd");
-      shortcut.className = "entry-index";
-      shortcut.textContent = String(index + 1);
-      shortcut.setAttribute("aria-label", `Alt ${index + 1}`);
-      button.append(shortcut);
-    }
-    button.addEventListener("click", () => choose(item));
-    row.addEventListener("pointermove", () => {
-      if (selected !== index) moveSelection(index);
-    });
-    const remove = document.createElement("button");
-    remove.className = "delete";
-    remove.textContent = "×";
-    remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
-    remove.addEventListener("click", () => deleteEntry(item));
-    row.append(button, remove);
-    return row;
-  });
-  const historyRows = rows.slice(pinMatches.length);
-  items.replaceChildren(...(pinMatches.length === 0 ? rows : [
-    sectionHeader("Pinned"),
-    ...rows.slice(0, pinMatches.length),
-    ...(historyRows.length ? [sectionHeader("History"), ...historyRows] : []),
-  ]));
+  rows = [];
+  pinCount = pinMatches.length;
+  items.replaceChildren();
+  renderTo(RENDER_BATCH);
   updateSelection();
 }
 
@@ -187,6 +217,7 @@ function toggleMark(step) {
 
 // Light: mark the selected row, touching only the old and new rows.
 function highlightSelection() {
+  renderTo(selected + 1 + RENDER_AHEAD);
   const row = rows[selected] ?? null;
   if (row === highlighted) return;
   highlighted?.setAttribute("aria-selected", "false");
