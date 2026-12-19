@@ -95,6 +95,26 @@ Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If the original window
 is gone or focus changes before paste, clipy only copies and does not send a
 shortcut.
 
+### OCR
+
+With OCR on, clipy reads the text in clipboard images with `tesseract`, so
+typing a few words from a screenshot finds it (`img: words` searches only
+images). It is off by default; turn it on with `CLIPY_OCR=true` or in the
+config file:
+
+```toml
+[ocr]
+enabled = true
+languages = "eng+vie"   # tesseract language codes
+```
+
+Install `tesseract` and the language data you need (on Arch:
+`tesseract tesseract-data-eng tesseract-data-vie`). Images are read in the
+background, newest first, and the text is cached in `~/.cache/clipy/ocr.json`,
+so each image is read once. Search matches whole words in the image text and
+lists those matches after entries whose label matches. If tesseract or a
+language is missing, the banner under the search bar says so.
+
 ## Configuration
 
 clipy reads `~/.config/clipy/config.toml` (`$XDG_CONFIG_HOME/clipy/config.toml`,
@@ -112,6 +132,8 @@ for a commented copy.
 | `paste.terminal_classes` | `[]` | `CLIPY_TERMINAL_CLASSES` | Extra terminal classes (comma-separated in the variable). |
 | `window.monitor_ratio` | `0.5` | `CLIPY_MONITOR_RATIO` | Picker size relative to the monitor. |
 | `theme.scheme_file` | `$XDG_STATE_HOME/caelestia/scheme.json` | `CLIPY_SCHEME_FILE` | Caelestia scheme for the app colours. |
+| `ocr.enabled` | `false` | `CLIPY_OCR` | Read text in images with tesseract for search. |
+| `ocr.languages` | `"eng"` | `CLIPY_OCR_LANGUAGES` | Tesseract language codes joined with `+`. |
 
 An environment variable, when set, wins over the file. If your terminal is not
 recognized, add its Hyprland class (from `hyprctl activewindow`) to

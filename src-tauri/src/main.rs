@@ -4,6 +4,7 @@ mod actions;
 mod cliphist;
 mod config;
 mod highlight;
+mod ocr;
 mod paste;
 mod pins;
 mod plain;
@@ -12,8 +13,9 @@ mod process;
 mod theme;
 
 use actions::Action;
-use cliphist::Entry;
+use cliphist::{Entry, Kind};
 use config::Config;
+use ocr::Ocr;
 use paste::PasteTarget;
 use pins::{PinEntry, Pins};
 use preview::Preview;
@@ -22,9 +24,9 @@ use std::{
     collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
-use tauri::{Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, Size, State, WebviewWindow};
 
 struct AppState {
     /// The window to paste into, captured each time the picker opens.
@@ -33,6 +35,8 @@ struct AppState {
     config: Mutex<config::Loaded>,
     /// None when there is no data directory to keep pins in.
     pins: Option<Pins>,
+    /// None when there is no cache directory; only used when OCR is on.
+    ocr: Option<Arc<Ocr>>,
 }
 
 impl AppState {
@@ -144,8 +148,29 @@ struct PasteInfo {
 }
 
 #[tauri::command]
-fn list_entries() -> Result<Vec<Entry>, String> {
-    cliphist::list()
+fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>, String> {
+    let mut entries = cliphist::list()?;
+    let config = state.config()?;
+    if let (true, Some(ocr)) = (config.ocr, state.ocr.as_ref()) {
+        let images: Vec<String> = entries
+            .iter()
+            .filter(|entry| entry.kind == Kind::Image)
+            .map(|entry| entry.line.clone())
+            .collect();
+        for entry in entries.iter_mut().filter(|entry| entry.kind == Kind::Image) {
+            entry.ocr = ocr.text(&entry.line).filter(|text| !text.is_empty());
+        }
+        // The list returns now; texts still missing arrive as "ocr-updated".
+        ocr.update(
+            images,
+            config.ocr_languages,
+            cliphist::decode,
+            move |event| {
+                let _ = app.emit("ocr-updated", event);
+            },
+        );
+    }
+    Ok(entries)
 }
 
 #[tauri::command]
@@ -405,7 +430,12 @@ fn scheme_colors(state: State<'_, AppState>) -> Result<HashMap<String, String>, 
 /// Problems found in config.toml, for the picker to show.
 #[tauri::command]
 fn config_errors(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    Ok(state.lock_config()?.errors.clone())
+    let loaded = state.lock_config()?;
+    let mut errors = loaded.errors.clone();
+    if loaded.config.ocr {
+        errors.extend(state.ocr.as_ref().and_then(|ocr| ocr.error()));
+    }
+    Ok(errors)
 }
 
 #[tauri::command]
@@ -462,6 +492,9 @@ fn main() {
                 target: Mutex::new(paste::active_target()),
                 config: Mutex::new(loaded),
                 pins: Pins::default_location(),
+                ocr: cache_dir()
+                    .ok()
+                    .map(|dir| Arc::new(Ocr::new("tesseract", dir.join("ocr.json")))),
             });
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_monitor(&window, ratio)?;

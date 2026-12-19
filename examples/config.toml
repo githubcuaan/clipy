@@ -23,3 +23,10 @@ monitor_ratio = 0.5
 # Caelestia colour scheme used for the app colours. Absolute path or ~/.
 # Defaults to $XDG_STATE_HOME/caelestia/scheme.json.
 scheme_file = "~/.local/state/caelestia/scheme.json"
+
+[ocr]
+# Read the text in clipboard images with tesseract, so searching for words in
+# a screenshot finds it. Needs the tesseract package and its language data.
+enabled = false
+# Tesseract language codes joined with +, e.g. "eng+vie".
+languages = "eng"

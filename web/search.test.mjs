@@ -32,3 +32,18 @@ test("a kind prefix filters by type before the fuzzy match", () => {
   assert.deepEqual(parseQuery("note: x"), { kind: null, text: "note: x" });
   assert.equal(labels("const").length, 3);
 });
+
+test("images match the words OCR found in them, after label matches", () => {
+  const entries = [
+    { label: "[[ binary data 9 KiB png 800x600 ]]", kind: "image", ocr: "Build failed: cannot find module react-dom" },
+    { label: "react notes", kind: "text" },
+    { label: "[[ binary data 1 KiB png 10x10 ]]", kind: "image" },
+  ];
+  const labels = (query) => filterEntries(entries, query).map((entry) => entry.ocr ?? entry.label);
+  assert.deepEqual(labels("react"), ["react notes", "Build failed: cannot find module react-dom"]);
+  assert.deepEqual(labels("img: module react"), ["Build failed: cannot find module react-dom"]);
+  assert.deepEqual(labels("Cannot Find"), ["Build failed: cannot find module react-dom"]);
+  // Words must all appear; scattered letters are not enough.
+  assert.deepEqual(labels("bfm"), []);
+  assert.deepEqual(labels("react vue"), []);
+});

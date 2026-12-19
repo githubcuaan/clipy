@@ -439,6 +439,18 @@ document.addEventListener("keyup", (event) => {
   if (!menu && navigationDirection(event) !== 0) loadPreview();
 });
 document.querySelector("#close").addEventListener("click", () => invoke("hide_window").catch(showError));
+// OCR results arrive one image at a time after the list is shown.
+listen("ocr-updated", ({ payload }) => {
+  if (payload?.kind === "error") {
+    refreshConfigErrors();
+    return;
+  }
+  const item = history.find((entry) => entry.line === payload?.line);
+  if (!item) return;
+  item.ocr = payload.text;
+  // Only a search can change; keep the selected entry where it is.
+  if (parseQuery(query.value).text.trim()) draw(filtered[selected] ? identity(filtered[selected]) : null);
+});
 help.addEventListener("click", () => setHelp(false));
 actionsMenu.addEventListener("click", (event) => {
   if (event?.target === actionsMenu) closeActions();

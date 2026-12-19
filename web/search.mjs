@@ -32,11 +32,29 @@ export function parseQuery(query) {
   return kind ? { kind, text: query.slice(match[0].length) } : { kind: null, text: query };
 }
 
+// Ranks below every label match, so text found in an image comes last.
+const OCR_RANK = -1e9;
+
+// Every query word appears in the OCR text. A fuzzy subsequence would match
+// almost any query against a screenful of text, so OCR needs whole words.
+function ocrMatches(ocr, text) {
+  if (!ocr) return false;
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const haystack = ocr.toLowerCase();
+  return words.length > 0 && words.every((word) => haystack.includes(word));
+}
+
+function rank(entry, text) {
+  const label = score(entry.label, text);
+  if (label !== null) return label;
+  return ocrMatches(entry.ocr, text) ? OCR_RANK : null;
+}
+
 export function filterEntries(entries, query) {
   const { kind, text } = parseQuery(query);
   return entries
     .filter((entry) => !kind || entry.kind === kind)
-    .map((entry, index) => ({ entry, index, rank: score(entry.label, text) }))
+    .map((entry, index) => ({ entry, index, rank: rank(entry, text) }))
     .filter(({ rank }) => rank !== null)
     .sort((a, b) => b.rank - a.rank || a.index - b.index)
     .map(({ entry }) => entry);

@@ -136,6 +136,8 @@ mod tests {
             terminal_classes: terminals.iter().map(|name| name.to_string()).collect(),
             monitor_ratio: 0.5,
             scheme_file: None,
+            ocr: false,
+            ocr_languages: "eng".to_owned(),
         }
     }
 

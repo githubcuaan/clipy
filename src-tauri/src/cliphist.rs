@@ -23,6 +23,9 @@ pub struct Entry {
     pub line: String,
     pub label: String,
     pub kind: Kind,
+    /// Text read from an image by OCR, when that is on and done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ocr: Option<String>,
 }
 
 const IMAGE_FORMATS: &[&str] = &["png", "jpeg", "jpg", "gif", "webp", "bmp"];
@@ -68,6 +71,7 @@ pub fn list() -> Result<Vec<Entry>, String> {
                 line: line.to_owned(),
                 label: label.to_owned(),
                 kind: kind_of(label),
+                ocr: None,
             }
         })
         .collect())
