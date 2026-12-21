@@ -541,8 +541,16 @@ footer {
   color: var(--text);
   font-size: 13px;
 }
-.overlay h2 + .help-keys + h2 {
-  margin-top: 18px;
+.help-group {
+  margin: 20px 0 10px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.overlay h2 + .help-group {
+  margin-top: 4px;
 }
 .help-keys {
   display: grid;

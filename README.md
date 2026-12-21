@@ -66,12 +66,38 @@ line counts as text, and copied Markdown counts as text.
 | Tab / Shift-Tab | Mark or unmark the entry and move down / up. |
 | Ctrl-K | Actions for the entry (see below). |
 | Ctrl-S | Pin the entry to the top, or unpin it. |
-| Ctrl-D or × | Delete the entry; on a pinned entry, unpin it. |
+| Ctrl-D or × | Delete the entry; on a pinned entry, unpin it. With entries marked, Ctrl-D deletes all of them. |
+| Ctrl-Z | Undo the last deletion, while its message is on screen. |
+| Ctrl-Shift-D | Clean up: delete everything, old entries or duplicates (see below). |
 
 With entries marked, Enter (and Shift-Enter, Alt-Enter) copies all of them
 joined one per line, in the order they were marked, then pastes once. Images
 cannot be combined. Marks stay while you change the search and are cleared
 when the picker opens again.
+
+### Deleting and undo
+
+Ctrl-D deletes the selected entry, or every marked entry at once. A message
+at the bottom says what was deleted and offers Ctrl-Z for 8 seconds; after
+that the deletion is final. Undo puts the entries back as the newest ones, in
+their old order and with their copy time, and pinned entries return to their
+old place. Only the last deletion can be undone, and one over 64 MiB is
+deleted without undo (the message says so).
+
+Ctrl-Shift-D opens the clean-up menu. Each choice shows how many entries it
+would delete, and you confirm before anything is removed:
+
+- **Delete all history.** Asks with Cancel selected.
+- **Delete entries older than** 1, 7, 30 or 90 days. It uses the copy time
+  recorded by `clipy --watch` (see below), so entries without one are never
+  deleted; the menu says how many are skipped.
+- **Delete duplicates.** Text that is the same once spaces and line breaks at
+  its ends are removed counts as a duplicate; the newest copy stays. cliphist
+  itself only removes exact repeats among the last 100 entries. Images are
+  not compared.
+
+Pinned entries are never deleted by clean-up. All three can be undone with
+Ctrl-Z like any deletion.
 
 Ctrl-K opens a menu with the actions that fit the selected entry. Text
 actions copy and paste the result like Enter (Alt-Enter in the menu only
