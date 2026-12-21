@@ -1,5 +1,6 @@
 import { filterEntries, parseQuery } from "./search.mjs";
 import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
+import { describeOrigin } from "./age.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -12,6 +13,9 @@ const empty = document.querySelector("#empty");
 const preview = document.querySelector("#preview-content");
 const language = document.querySelector("#language");
 const meta = document.querySelector("#meta");
+const origin = document.querySelector("#origin");
+const originTime = document.querySelector("#origin-time");
+const originApp = document.querySelector("#origin-app");
 const pasteBar = document.querySelector("#paste-bar");
 const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
@@ -241,6 +245,18 @@ function moveSelection(index) {
   previewTimer = setTimeout(loadPreview, PREVIEW_DELAY_MS);
 }
 
+// When, and from which app, the entry was copied. Entries stored before
+// `clipy --watch` ran have no record, and show nothing.
+function showOrigin(item) {
+  const info = describeOrigin(item);
+  origin.hidden = !info;
+  if (!info) return;
+  originTime.textContent = info.time;
+  originApp.textContent = info.app;
+  originApp.hidden = !info.app;
+  origin.title = info.title;
+}
+
 // Heavy: decode, highlight and render the selected entry.
 function loadPreview() {
   clearTimeout(previewTimer);
@@ -249,6 +265,7 @@ function loadPreview() {
   preview.replaceChildren();
   language.textContent = "";
   meta.textContent = "";
+  showOrigin(item);
   if (!item) {
     preview.textContent = "No entry selected.";
     return;

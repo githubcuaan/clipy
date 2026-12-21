@@ -325,6 +325,27 @@ li[aria-selected="true"] .delete {
   color: var(--dim);
   font-size: 12px;
 }
+.origin {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.origin[hidden],
+.origin-app[hidden] {
+  display: none;
+}
+.origin-app {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text-soft);
+  background: var(--row);
+}
 .preview-content {
   flex: 1;
   min-height: 0;
