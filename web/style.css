@@ -589,3 +589,59 @@ footer {
 #error.status {
   color: var(--accent);
 }
+
+/* Undo toast */
+.toast {
+  position: absolute;
+  bottom: 48px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 80%;
+  padding: 10px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  color: var(--text);
+  background: var(--row);
+  box-shadow:
+    0 0 0 3px var(--accent-soft),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  transform: translateX(-50%);
+  animation: toast-in 160ms ease-out;
+}
+.toast[hidden] {
+  display: none;
+}
+.toast-text {
+  font-weight: 600;
+}
+.toast-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-soft);
+  font-size: 12px;
+}
+.toast-hint kbd {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.toast.leaving {
+  pointer-events: none;
+  animation: toast-out 160ms ease-in forwards;
+}
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+}

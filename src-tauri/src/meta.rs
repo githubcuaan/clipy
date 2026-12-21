@@ -72,9 +72,18 @@ impl Meta {
         fs::rename(&temporary, &self.path).map_err(fail)
     }
 
-    /// Stamp the entries in `ids` that are not in `known` yet, add them to
-    /// `known`, and forget records of entries cliphist no longer has.
-    /// Returns whether there was anything new.
+    /// Add records, e.g. for entries that were deleted and then restored.
+    pub fn insert(&self, stamps: Vec<(u64, Stamp)>) -> Result<(), String> {
+        let mut records = self.read();
+        records.extend(stamps);
+        self.write(&records)
+    }
+
+    /// Stamp the newest entry in `ids` that is not in `known` yet, add all new
+    /// ones to `known`, and forget records of entries cliphist no longer has.
+    /// A copy adds exactly one entry, so the other new ones (restored after
+    /// an undo) keep the record they have or none. Returns whether there was
+    /// anything new.
     fn note(
         &self,
         ids: &[u64],
@@ -82,29 +91,23 @@ impl Meta {
         at: u64,
         app: Option<&str>,
     ) -> Result<bool, String> {
-        let fresh: Vec<u64> = ids.iter().copied().filter(|id| !known.contains(id)).collect();
-        if fresh.is_empty() {
+        let Some(newest) = ids.iter().copied().filter(|id| !known.contains(id)).max() else {
             return Ok(false);
-        }
+        };
         let listed: HashSet<u64> = ids.iter().copied().collect();
         let mut records = self.read();
         records.retain(|id, _| listed.contains(id));
-        for id in &fresh {
-            records.insert(
-                *id,
-                Stamp {
-                    at,
-                    app: app.map(str::to_owned),
-                },
-            );
-        }
+        records.entry(newest).or_insert_with(|| Stamp {
+            at,
+            app: app.map(str::to_owned),
+        });
         self.write(&records)?;
         *known = listed;
         Ok(true)
     }
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_secs())
@@ -188,6 +191,29 @@ mod tests {
             }
         );
         assert!(known.contains(&3));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restored_entries_keep_their_record_when_the_next_copy_arrives() {
+        let (meta, dir) = temp_meta("restored");
+        let mut known: HashSet<u64> = [1].into();
+        // Entries 5 and 6 were restored after an undo, 5 with its old record.
+        meta.insert(vec![(
+            5,
+            Stamp {
+                at: 50,
+                app: Some("kitty".into()),
+            },
+        )])
+        .unwrap();
+        // The copy that follows is entry 7.
+        assert!(meta.note(&[7, 6, 5, 1], &mut known, 900, Some("firefox")).unwrap());
+        let records = meta.read();
+        assert_eq!(records[&5].at, 50);
+        assert_eq!(records[&7].at, 900);
+        assert!(!records.contains_key(&6));
+        assert!(known.contains(&6));
         fs::remove_dir_all(dir).unwrap();
     }
 

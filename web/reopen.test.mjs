@@ -25,6 +25,7 @@ test("reopening selects and shows the newest entry", async () => {
     "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
     "#paste-keys", "#config-error", "#help", "#actions", "#action-list",
     "#origin", "#origin-time", "#origin-app",
+    "#toast",
   ]) elements.set(selector, new Element());
 
   const events = {};

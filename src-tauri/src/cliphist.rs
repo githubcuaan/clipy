@@ -103,8 +103,17 @@ pub fn decode(line: &str) -> Result<Vec<u8>, String> {
     run("cliphist", &["decode"], Some(line.as_bytes()))
 }
 
-pub fn delete(line: &str) -> Result<(), String> {
-    run("cliphist", &["delete"], Some(line.as_bytes())).map(drop)
+/// Delete entries by their `cliphist list` lines, in one call.
+pub fn delete_many(lines: &[String]) -> Result<(), String> {
+    if lines.is_empty() {
+        return Ok(());
+    }
+    run("cliphist", &["delete"], Some(lines.join("\n").as_bytes())).map(drop)
+}
+
+/// Add `bytes` to the history as the newest entry.
+pub fn store(bytes: &[u8]) -> Result<(), String> {
+    run("cliphist", &["store"], Some(bytes)).map(drop)
 }
 
 pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {

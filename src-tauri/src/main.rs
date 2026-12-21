@@ -12,6 +12,7 @@ mod plain;
 mod preview;
 mod process;
 mod theme;
+mod trash;
 
 use actions::Action;
 use cliphist::{Entry, Kind};
@@ -21,6 +22,7 @@ use ocr::Ocr;
 use paste::PasteTarget;
 use pins::{PinEntry, Pins};
 use preview::Preview;
+use trash::{Cliphist, Undo};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -41,6 +43,8 @@ struct AppState {
     ocr: Option<Arc<Ocr>>,
     /// None when there is no data directory; written by `clipy --watch`.
     meta: Option<Meta>,
+    /// The last deletion, until the next one or until it is discarded.
+    undo: Undo,
 }
 
 impl AppState {
@@ -151,8 +155,8 @@ struct PasteInfo {
     keys: Vec<&'static str>,
 }
 
-#[tauri::command]
-fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>, String> {
+/// The history, each entry with its copy time and app when they are known.
+fn stamped_entries(state: &AppState) -> Result<Vec<Entry>, String> {
     let mut entries = cliphist::list()?;
     if let Some(meta) = &state.meta {
         let records = meta.read();
@@ -163,6 +167,12 @@ fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>
             }
         }
     }
+    Ok(entries)
+}
+
+#[tauri::command]
+fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>, String> {
+    let mut entries = stamped_entries(&state)?;
     let config = state.config()?;
     if let (true, Some(ocr)) = (config.ocr, state.ocr.as_ref()) {
         let images: Vec<String> = entries
@@ -203,17 +213,70 @@ async fn preview_entry(
     .map_err(|error| error.to_string())?
 }
 
+/// What a deletion did, for the toast.
+#[derive(Serialize)]
+struct DeleteOutcome {
+    count: usize,
+    /// Whether Ctrl-Z can bring the entries back.
+    undoable: bool,
+}
+
+/// Delete history lines and pins, keeping what undo needs.
+fn delete_sources(
+    state: &AppState,
+    lines: Vec<String>,
+    pin_ids: Vec<String>,
+) -> Result<DeleteOutcome, String> {
+    let (count, removed) = trash::remove(
+        &Cliphist,
+        &lines,
+        &pin_ids,
+        state.pins.as_ref(),
+        state.meta.as_ref(),
+    )?;
+    let undoable = removed.is_some();
+    state.undo.set(removed);
+    Ok(DeleteOutcome { count, undoable })
+}
+
+/// Delete history entries, and unpin pins (their history entries, if any,
+/// stay). Reading and deleting many entries takes a moment, so this runs off
+/// the UI thread.
 #[tauri::command]
-/// Delete a history entry, or unpin a pin (its history entry, if any, stays).
-fn delete_entry(
-    line: Option<String>,
-    pin: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    match Source::from_args(line, pin)? {
-        Source::History(line) => cliphist::delete(&line),
-        Source::Pin(id) => state.pins()?.remove(&id),
-    }
+async fn delete_entries(
+    entries: Vec<SourceArgs>,
+    app: AppHandle,
+) -> Result<DeleteOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mut lines, mut pin_ids) = (Vec::new(), Vec::new());
+        for entry in entries {
+            match Source::from_args(entry.line, entry.pin)? {
+                Source::History(line) => lines.push(line),
+                Source::Pin(id) => pin_ids.push(id),
+            }
+        }
+        delete_sources(&app.state::<AppState>(), lines, pin_ids)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Ctrl-Z: bring back the last deletion. Returns how many entries came back.
+#[tauri::command]
+async fn undo_delete(app: AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let removed = state.undo.take().ok_or("Nothing to undo.")?;
+        trash::restore(&Cliphist, removed, state.pins.as_ref(), state.meta.as_ref())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Forget the last deletion once the toast offering to undo it is gone.
+#[tauri::command]
+fn discard_undo(state: State<'_, AppState>) {
+    state.undo.set(None);
 }
 
 #[tauri::command]
@@ -520,6 +583,7 @@ fn main() {
                     .ok()
                     .map(|dir| Arc::new(Ocr::new("tesseract", dir.join("ocr.json")))),
                 meta: Meta::default_location(),
+                undo: Undo::default(),
             });
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_monitor(&window, ratio)?;
@@ -531,7 +595,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_entries,
             preview_entry,
-            delete_entry,
+            delete_entries,
+            undo_delete,
+            discard_undo,
             list_pins,
             toggle_pin,
             choose_entry,

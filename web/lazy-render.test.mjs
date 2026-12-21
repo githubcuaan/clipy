@@ -24,6 +24,7 @@ test("a long history builds only the first rows, more as the selection or scroll
     "#language", "#error", "#close", "#meta", "#paste-bar", "#paste-target",
     "#paste-keys", "#config-error", "#help", "#actions", "#action-list",
     "#origin", "#origin-time", "#origin-app",
+    "#toast",
   ]) elements.set(selector, new Element());
 
   const documentHandlers = {};

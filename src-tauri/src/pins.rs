@@ -176,6 +176,41 @@ impl Pins {
         self.write(pins)
     }
 
+    /// Remove several pins in one write. Returns each with its position, so
+    /// `put_back` can undo it. Errors only when none of `ids` exists.
+    pub fn take(&self, ids: &[String]) -> Result<Vec<(usize, Pin)>, String> {
+        let pins = self.read()?;
+        let mut taken = Vec::new();
+        let mut kept = Vec::with_capacity(pins.len());
+        for (index, pin) in pins.into_iter().enumerate() {
+            if ids.contains(&pin.id) {
+                taken.push((index, pin));
+            } else {
+                kept.push(pin);
+            }
+        }
+        if taken.is_empty() {
+            return match ids.first() {
+                Some(id) => Err(format!("pin {id} not found")),
+                None => Ok(taken),
+            };
+        }
+        self.write(kept)?;
+        Ok(taken)
+    }
+
+    /// Return pins removed by `take` to their old positions.
+    pub fn put_back(&self, mut items: Vec<(usize, Pin)>) -> Result<(), String> {
+        let mut pins = self.read()?;
+        items.sort_by_key(|(index, _)| *index);
+        for (index, pin) in items {
+            if pins.iter().all(|existing| existing.id != pin.id) {
+                pins.insert(index.min(pins.len()), pin);
+            }
+        }
+        self.write(pins)
+    }
+
     #[cfg(test)]
     fn path(&self) -> &std::path::Path {
         &self.path
@@ -236,6 +271,25 @@ mod tests {
         pins.remove(&entries[0].id).unwrap();
         assert_eq!(pins.list().unwrap().len(), 1);
         assert!(pins.remove("nope").is_err());
+        cleanup(&pins);
+    }
+
+    #[test]
+    fn taken_pins_go_back_to_their_places() {
+        let pins = temp_pins("take");
+        for text in ["a", "b", "c", "d"] {
+            pins.toggle(text.as_bytes()).unwrap();
+        }
+        let labels = |pins: &Pins| -> Vec<String> {
+            pins.list().unwrap().into_iter().map(|p| p.label).collect()
+        };
+        assert_eq!(labels(&pins), ["d", "c", "b", "a"]);
+        let ids: Vec<String> = pins.list().unwrap().into_iter().map(|p| p.id).collect();
+        let taken = pins.take(&[ids[0].clone(), ids[2].clone()]).unwrap();
+        assert_eq!(labels(&pins), ["c", "a"]);
+        pins.put_back(taken).unwrap();
+        assert_eq!(labels(&pins), ["d", "c", "b", "a"]);
+        assert!(pins.take(&["nope".to_owned()]).unwrap_err().contains("not found"));
         cleanup(&pins);
     }
 

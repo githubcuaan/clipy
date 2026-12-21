@@ -1,6 +1,7 @@
 import { filterEntries, parseQuery } from "./search.mjs";
 import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { describeOrigin } from "./age.mjs";
+import { deletedMessage, entriesText } from "./cleanup.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -24,10 +25,19 @@ const configError = document.querySelector("#config-error");
 const help = document.querySelector("#help");
 const actionsMenu = document.querySelector("#actions");
 const actionList = document.querySelector("#action-list");
+const toast = document.querySelector("#toast");
 help.hidden = true;
 actionsMenu.hidden = true;
+toast.hidden = true;
 // The open Ctrl-K menu: { item, actions: [{ id, title }], index, rows }.
 let menu = null;
+// A deletion that Ctrl-Z can still undo is on offer while its toast shows.
+let undoPending = false;
+let toastTimer;
+let toastLeaveTimer;
+const TOAST_MS = 8000;
+// Matches the toast-out animation in style.css.
+const TOAST_LEAVE_MS = 160;
 // History rows come from cliphist ({ line, label, kind }); pinned rows from
 // pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
 let history = [];
@@ -127,7 +137,7 @@ function makeRow(item, index) {
   remove.className = "delete";
   remove.textContent = "×";
   remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
-  remove.addEventListener("click", () => deleteEntry(item));
+  remove.addEventListener("click", () => deleteEntries([item]));
   row.append(button, remove);
   return row;
 }
@@ -174,11 +184,68 @@ function draw(keep = null) {
   updateSelection();
 }
 
-async function deleteEntry(item) {
-  if (!item) return;
+// Delete entries (unpin pins) in one go, then offer to undo it.
+async function deleteEntries(items) {
+  if (!items.length) return;
   try {
-    await invoke("delete_entry", source(item));
+    const outcome = await invoke("delete_entries", { entries: items.map(source) });
     await refresh();
+    showToast(deletedMessage(outcome), outcome.undoable);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+function showToast(message, undoable = false) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  undoPending = undoable;
+  const text = document.createElement("span");
+  text.className = "toast-text";
+  text.textContent = message;
+  toast.className = undoable ? "toast undoable" : "toast";
+  toast.replaceChildren(text);
+  if (undoable) {
+    const hint = document.createElement("span");
+    hint.className = "toast-hint";
+    const undo = document.createElement("span");
+    undo.textContent = "to undo";
+    hint.append(key("Ctrl"), key("Z"), undo);
+    toast.append(hint);
+  }
+  toast.hidden = false;
+  toastTimer = setTimeout(hideToast, TOAST_MS);
+}
+
+// Once the toast is gone the deletion can no longer be undone, and the
+// backend can let go of the deleted content. The toast fades out first,
+// unless `immediately` (the picker was hidden meanwhile).
+function hideToast(immediately = false) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  if (undoPending) {
+    undoPending = false;
+    invoke("discard_undo").catch(() => {});
+  }
+  if (immediately || toast.hidden) {
+    toast.hidden = true;
+    return;
+  }
+  toast.className = `${toast.className} leaving`;
+  toastLeaveTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, TOAST_LEAVE_MS);
+}
+
+async function undoDelete() {
+  undoPending = false;
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  toast.hidden = true;
+  try {
+    const restored = await invoke("undo_delete");
+    await refresh(true);
+    showToast(`Restored ${entriesText(restored)}`);
   } catch (reason) {
     showError(reason);
   }
@@ -471,9 +538,15 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (marked.length) chooseMarked(chooseMode(event));
     else choose(filtered[selected], chooseMode(event));
-  } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
+  } else if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
-    deleteEntry(filtered[selected]);
+    // Marked entries go together; with none marked, the selected one.
+    deleteEntries(marked.length ? marked : filtered[selected] ? [filtered[selected]] : []);
+  } else if (undoPending && event.ctrlKey && !event.shiftKey && !event.altKey
+    && event.key.toLowerCase() === "z") {
+    // Only while a deletion can be undone; otherwise Ctrl-Z edits the search.
+    event.preventDefault();
+    undoDelete();
   } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     togglePin(filtered[selected]);
@@ -504,6 +577,7 @@ actionsMenu.addEventListener("click", (event) => {
   if (event?.target === actionsMenu) closeActions();
 });
 listen("clipy-opened", () => {
+  hideToast(true);
   help.hidden = true;
   menu = null;
   actionsMenu.hidden = true;
