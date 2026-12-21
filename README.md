@@ -45,6 +45,7 @@ To uninstall, run `./uninstall.sh` (with the same `PREFIX` if overridden).
 ```sh
 clipy            # show/hide the picker
 clipy --version  # print version
+clipy --watch    # record when and from where entries are copied (see below)
 ```
 
 Type to fuzzy-search, use ↑/↓ or Ctrl-P/Ctrl-N to navigate, and Escape to
@@ -94,6 +95,27 @@ to it after selection, then sends the paste shortcut. In `auto` mode that is
 Ctrl-Shift-V for known terminals and Ctrl-V elsewhere. If the original window
 is gone or focus changes before paste, clipy only copies and does not send a
 shortcut.
+
+### Copy time and source app
+
+The preview header shows when the selected entry was copied ("2 min ago",
+hover for the exact time) and the window class that had focus at that moment
+(`firefox`, `kitty`, …). cliphist keeps neither, so `clipy --watch` records
+them: it follows `wl-paste --watch`, finds the entry cliphist just stored and
+writes the time and app to `~/.local/share/clipy/meta.json`
+(`$XDG_DATA_HOME/clipy/meta.json`). Start it with your session, next to the
+`cliphist store` watchers:
+
+```lua
+hl.on("hyprland.start", function() hl.exec_cmd("clipy --watch") end)
+```
+
+or `exec-once = clipy --watch` in `hyprland.conf`. `./install.sh
+--install-config` adds the Lua version through `examples/hyprland.lua`.
+Entries copied while the watcher was not running show nothing. The app is the
+focused window, which is usually, not always, where the text came from;
+copies made from the picker itself have no app. Records of entries that
+cliphist has dropped are removed as new ones arrive.
 
 ### OCR
 

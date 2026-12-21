@@ -4,6 +4,7 @@ mod actions;
 mod cliphist;
 mod config;
 mod highlight;
+mod meta;
 mod ocr;
 mod paste;
 mod pins;
@@ -15,6 +16,7 @@ mod theme;
 use actions::Action;
 use cliphist::{Entry, Kind};
 use config::Config;
+use meta::Meta;
 use ocr::Ocr;
 use paste::PasteTarget;
 use pins::{PinEntry, Pins};
@@ -37,6 +39,8 @@ struct AppState {
     pins: Option<Pins>,
     /// None when there is no cache directory; only used when OCR is on.
     ocr: Option<Arc<Ocr>>,
+    /// None when there is no data directory; written by `clipy --watch`.
+    meta: Option<Meta>,
 }
 
 impl AppState {
@@ -150,6 +154,15 @@ struct PasteInfo {
 #[tauri::command]
 fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>, String> {
     let mut entries = cliphist::list()?;
+    if let Some(meta) = &state.meta {
+        let records = meta.read();
+        for entry in &mut entries {
+            if let Some(stamp) = cliphist::entry_id(&entry.line).and_then(|id| records.get(&id)) {
+                entry.copied_at = Some(stamp.at);
+                entry.app = stamp.app.clone();
+            }
+        }
+    }
     let config = state.config()?;
     if let (true, Some(ocr)) = (config.ocr, state.ocr.as_ref()) {
         let images: Vec<String> = entries
@@ -461,6 +474,17 @@ fn main() {
         return;
     }
 
+    if env::args().any(|arg| arg == "--watch") {
+        let result = Meta::default_location()
+            .ok_or_else(|| "--watch needs $XDG_DATA_HOME or $HOME".to_owned())
+            .and_then(|meta| meta::watch(&meta));
+        if let Err(error) = result {
+            eprintln!("clipy --watch: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let Some(window) = app.get_webview_window("main") else {
@@ -495,6 +519,7 @@ fn main() {
                 ocr: cache_dir()
                     .ok()
                     .map(|dir| Arc::new(Ocr::new("tesseract", dir.join("ocr.json")))),
+                meta: Meta::default_location(),
             });
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_monitor(&window, ratio)?;
