@@ -645,3 +645,19 @@ footer {
     transform: translate(-50%, 8px);
   }
 }
+
+/* Clean-up menu rows: label on the left, count on the right */
+.action-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+}
+.action-list li[aria-disabled="true"] {
+  color: var(--faint);
+  cursor: default;
+}
+.action-detail {
+  color: var(--dim);
+  font-size: 11px;
+}

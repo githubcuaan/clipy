@@ -1,7 +1,10 @@
 import { filterEntries, parseQuery } from "./search.mjs";
 import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { describeOrigin } from "./age.mjs";
-import { deletedMessage, entriesText } from "./cleanup.mjs";
+import {
+  confirmDefaultIndex, confirmOptions, daysOptions, deletedMessage, entriesText, mainOptions,
+  stageNote, stageTitle,
+} from "./cleanup.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -26,11 +29,18 @@ const help = document.querySelector("#help");
 const actionsMenu = document.querySelector("#actions");
 const actionList = document.querySelector("#action-list");
 const toast = document.querySelector("#toast");
+const cleanupMenu = document.querySelector("#cleanup");
+const cleanupTitle = document.querySelector("#cleanup-title");
+const cleanupList = document.querySelector("#cleanup-list");
+const cleanupNote = document.querySelector("#cleanup-note");
 help.hidden = true;
 actionsMenu.hidden = true;
+cleanupMenu.hidden = true;
 toast.hidden = true;
 // The open Ctrl-K menu: { item, actions: [{ id, title }], index, rows }.
 let menu = null;
+// The open clean-up menu: { plan, stage, choice, options, rows, index }.
+let cleanup = null;
 // A deletion that Ctrl-Z can still undo is on offer while its toast shows.
 let undoPending = false;
 let toastTimer;
@@ -495,6 +505,94 @@ function menuKeydown(event) {
   }
 }
 
+async function openCleanup() {
+  let plan;
+  try {
+    plan = await invoke("cleanup_plan");
+  } catch (reason) {
+    showError(reason);
+    return;
+  }
+  cleanup = { plan, stage: "main", choice: null, options: [], rows: [], index: 0 };
+  showCleanupStage("main");
+  cleanupMenu.hidden = false;
+}
+
+function showCleanupStage(stage, choice = null) {
+  const { plan } = cleanup;
+  const options = stage === "main" ? mainOptions(plan)
+    : stage === "days" ? daysOptions(plan)
+      : confirmOptions(choice);
+  const rows = options.map((option, index) => {
+    const row = document.createElement("li");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-disabled", String(Boolean(option.disabled)));
+    const label = document.createElement("span");
+    label.textContent = option.label;
+    row.append(label);
+    if (option.detail) {
+      const detail = document.createElement("span");
+      detail.className = "action-detail";
+      detail.textContent = option.detail;
+      row.append(detail);
+    }
+    row.addEventListener("click", () => {
+      cleanup.index = index;
+      cleanupEnter();
+    });
+    return row;
+  });
+  const index = stage === "confirm" ? confirmDefaultIndex(choice) : 0;
+  rows.forEach((row, at) => row.setAttribute("aria-selected", String(at === index)));
+  cleanup = { ...cleanup, stage, choice, options, rows, index };
+  cleanupTitle.textContent = stageTitle(stage, choice);
+  cleanupNote.textContent = stageNote(stage, choice);
+  cleanupList.replaceChildren(...rows);
+}
+
+function closeCleanup() {
+  cleanup = null;
+  cleanupMenu.hidden = true;
+  query.focus();
+}
+
+function moveInCleanup(step) {
+  const next = Math.max(0, Math.min(cleanup.options.length - 1, cleanup.index + step));
+  cleanup.rows[cleanup.index].setAttribute("aria-selected", "false");
+  cleanup.rows[next].setAttribute("aria-selected", "true");
+  cleanup.index = next;
+}
+
+function cleanupEnter() {
+  const option = cleanup.options[cleanup.index];
+  if (!option || option.disabled) return;
+  if (option.cancel) closeCleanup();
+  else if (option.run) runCleanup(option);
+  else showCleanupStage(option.next, option);
+}
+
+async function runCleanup({ kind, days }) {
+  closeCleanup();
+  try {
+    const outcome = await invoke("cleanup_run", { kind, days: days ?? null });
+    marked = [];
+    await refresh(true);
+    showToast(deletedMessage(outcome), outcome.undoable);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Keys while the clean-up menu is open; none reach the list.
+function cleanupKeydown(event) {
+  event.preventDefault();
+  if (event.key === "Escape") {
+    if (cleanup.stage === "main") closeCleanup();
+    else showCleanupStage("main");
+  } else if (navigationDirection(event) !== 0) moveInCleanup(navigationDirection(event));
+  else if (event.key === "Enter") cleanupEnter();
+}
+
 // "?" types into the search when there is one, so it only opens help on an
 // empty search. F1 always works.
 function isHelpKey(event) {
@@ -510,6 +608,10 @@ function setHelp(open) {
 document.addEventListener("keydown", (event) => {
   if (menu) {
     menuKeydown(event);
+    return;
+  }
+  if (cleanup) {
+    cleanupKeydown(event);
     return;
   }
   if (!help.hidden) {
@@ -538,6 +640,9 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (marked.length) chooseMarked(chooseMode(event));
     else choose(filtered[selected], chooseMode(event));
+  } else if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === "d") {
+    event.preventDefault();
+    openCleanup();
   } else if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
     // Marked entries go together; with none marked, the selected one.
@@ -578,6 +683,8 @@ actionsMenu.addEventListener("click", (event) => {
 });
 listen("clipy-opened", () => {
   hideToast(true);
+  cleanup = null;
+  cleanupMenu.hidden = true;
   help.hidden = true;
   menu = null;
   actionsMenu.hidden = true;

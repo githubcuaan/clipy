@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod cleanup;
 mod cliphist;
 mod config;
 mod highlight;
@@ -277,6 +278,82 @@ async fn undo_delete(app: AppHandle) -> Result<usize, String> {
 #[tauri::command]
 fn discard_undo(state: State<'_, AppState>) {
     state.undo.set(None);
+}
+
+#[derive(Serialize)]
+struct OlderCount {
+    days: u64,
+    count: usize,
+}
+
+/// What each clean-up choice would delete, for the clean-up menu.
+#[derive(Serialize)]
+struct CleanupPlan {
+    all: usize,
+    duplicates: usize,
+    older: Vec<OlderCount>,
+    /// Entries with no copy time, which "older than" leaves alone.
+    undated: usize,
+}
+
+#[tauri::command]
+async fn cleanup_plan(app: AppHandle) -> Result<CleanupPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = stamped_entries(&app.state::<AppState>())?;
+        let now = meta::now();
+        Ok(CleanupPlan {
+            all: entries.len(),
+            duplicates: cleanup::duplicates(&entries, &cliphist::decode).len(),
+            older: cleanup::OLDER_DAYS
+                .iter()
+                .map(|&days| OlderCount {
+                    days,
+                    count: cleanup::older_than(&entries, now, days).len(),
+                })
+                .collect(),
+            undated: cleanup::undated(&entries),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum CleanupKind {
+    All,
+    Older,
+    Duplicates,
+}
+
+/// Delete what a clean-up choice selects. The choice is worked out again here,
+/// so entries copied since the menu was opened are judged like the others.
+#[tauri::command]
+async fn cleanup_run(
+    kind: CleanupKind,
+    days: Option<u64>,
+    app: AppHandle,
+) -> Result<DeleteOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let entries = stamped_entries(&state)?;
+        let lines = match kind {
+            CleanupKind::All => entries.iter().map(|entry| entry.line.clone()).collect(),
+            CleanupKind::Older => {
+                let days = days
+                    .filter(|days| cleanup::OLDER_DAYS.contains(days))
+                    .ok_or("choose how many days")?;
+                cleanup::older_than(&entries, meta::now(), days)
+            }
+            CleanupKind::Duplicates => cleanup::duplicates(&entries, &cliphist::decode),
+        };
+        if lines.is_empty() {
+            return Err("Nothing to delete.".to_owned());
+        }
+        delete_sources(&state, lines, Vec::new())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -598,6 +675,8 @@ fn main() {
             delete_entries,
             undo_delete,
             discard_undo,
+            cleanup_plan,
+            cleanup_run,
             list_pins,
             toggle_pin,
             choose_entry,
