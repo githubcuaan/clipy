@@ -1,5 +1,10 @@
 import { filterEntries, parseQuery } from "./search.mjs";
 import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
+import { describeOrigin } from "./age.mjs";
+import {
+  confirmDefaultIndex, confirmOptions, daysOptions, deletedMessage, entriesText, mainOptions,
+  stageNote, stageTitle,
+} from "./cleanup.mjs";
 import { renderPreview } from "./preview.mjs";
 import { applyScheme } from "./theme.mjs";
 
@@ -12,6 +17,9 @@ const empty = document.querySelector("#empty");
 const preview = document.querySelector("#preview-content");
 const language = document.querySelector("#language");
 const meta = document.querySelector("#meta");
+const origin = document.querySelector("#origin");
+const originTime = document.querySelector("#origin-time");
+const originApp = document.querySelector("#origin-app");
 const pasteBar = document.querySelector("#paste-bar");
 const pasteTarget = document.querySelector("#paste-target");
 const pasteKeys = document.querySelector("#paste-keys");
@@ -20,10 +28,26 @@ const configError = document.querySelector("#config-error");
 const help = document.querySelector("#help");
 const actionsMenu = document.querySelector("#actions");
 const actionList = document.querySelector("#action-list");
+const toast = document.querySelector("#toast");
+const cleanupMenu = document.querySelector("#cleanup");
+const cleanupTitle = document.querySelector("#cleanup-title");
+const cleanupList = document.querySelector("#cleanup-list");
+const cleanupNote = document.querySelector("#cleanup-note");
 help.hidden = true;
 actionsMenu.hidden = true;
+cleanupMenu.hidden = true;
+toast.hidden = true;
 // The open Ctrl-K menu: { item, actions: [{ id, title }], index, rows }.
 let menu = null;
+// The open clean-up menu: { plan, stage, choice, options, rows, index }.
+let cleanup = null;
+// A deletion that Ctrl-Z can still undo is on offer while its toast shows.
+let undoPending = false;
+let toastTimer;
+let toastLeaveTimer;
+const TOAST_MS = 8000;
+// Matches the toast-out animation in style.css.
+const TOAST_LEAVE_MS = 160;
 // History rows come from cliphist ({ line, label, kind }); pinned rows from
 // pins.json ({ pin, label, kind }). `filtered` is what the list shows, pins first.
 let history = [];
@@ -123,7 +147,7 @@ function makeRow(item, index) {
   remove.className = "delete";
   remove.textContent = "×";
   remove.setAttribute("aria-label", `${item.pin ? "Unpin" : "Delete"} ${item.label}`);
-  remove.addEventListener("click", () => deleteEntry(item));
+  remove.addEventListener("click", () => deleteEntries([item]));
   row.append(button, remove);
   return row;
 }
@@ -170,11 +194,68 @@ function draw(keep = null) {
   updateSelection();
 }
 
-async function deleteEntry(item) {
-  if (!item) return;
+// Delete entries (unpin pins) in one go, then offer to undo it.
+async function deleteEntries(items) {
+  if (!items.length) return;
   try {
-    await invoke("delete_entry", source(item));
+    const outcome = await invoke("delete_entries", { entries: items.map(source) });
     await refresh();
+    showToast(deletedMessage(outcome), outcome.undoable);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+function showToast(message, undoable = false) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  undoPending = undoable;
+  const text = document.createElement("span");
+  text.className = "toast-text";
+  text.textContent = message;
+  toast.className = undoable ? "toast undoable" : "toast";
+  toast.replaceChildren(text);
+  if (undoable) {
+    const hint = document.createElement("span");
+    hint.className = "toast-hint";
+    const undo = document.createElement("span");
+    undo.textContent = "to undo";
+    hint.append(key("Ctrl"), key("Z"), undo);
+    toast.append(hint);
+  }
+  toast.hidden = false;
+  toastTimer = setTimeout(hideToast, TOAST_MS);
+}
+
+// Once the toast is gone the deletion can no longer be undone, and the
+// backend can let go of the deleted content. The toast fades out first,
+// unless `immediately` (the picker was hidden meanwhile).
+function hideToast(immediately = false) {
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  if (undoPending) {
+    undoPending = false;
+    invoke("discard_undo").catch(() => {});
+  }
+  if (immediately || toast.hidden) {
+    toast.hidden = true;
+    return;
+  }
+  toast.className = `${toast.className} leaving`;
+  toastLeaveTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, TOAST_LEAVE_MS);
+}
+
+async function undoDelete() {
+  undoPending = false;
+  clearTimeout(toastTimer);
+  clearTimeout(toastLeaveTimer);
+  toast.hidden = true;
+  try {
+    const restored = await invoke("undo_delete");
+    await refresh(true);
+    showToast(`Restored ${entriesText(restored)}`);
   } catch (reason) {
     showError(reason);
   }
@@ -241,6 +322,18 @@ function moveSelection(index) {
   previewTimer = setTimeout(loadPreview, PREVIEW_DELAY_MS);
 }
 
+// When, and from which app, the entry was copied. Entries stored before
+// `clipy --watch` ran have no record, and show nothing.
+function showOrigin(item) {
+  const info = describeOrigin(item);
+  origin.hidden = !info;
+  if (!info) return;
+  originTime.textContent = info.time;
+  originApp.textContent = info.app;
+  originApp.hidden = !info.app;
+  origin.title = info.title;
+}
+
 // Heavy: decode, highlight and render the selected entry.
 function loadPreview() {
   clearTimeout(previewTimer);
@@ -249,6 +342,7 @@ function loadPreview() {
   preview.replaceChildren();
   language.textContent = "";
   meta.textContent = "";
+  showOrigin(item);
   if (!item) {
     preview.textContent = "No entry selected.";
     return;
@@ -411,6 +505,94 @@ function menuKeydown(event) {
   }
 }
 
+async function openCleanup() {
+  let plan;
+  try {
+    plan = await invoke("cleanup_plan");
+  } catch (reason) {
+    showError(reason);
+    return;
+  }
+  cleanup = { plan, stage: "main", choice: null, options: [], rows: [], index: 0 };
+  showCleanupStage("main");
+  cleanupMenu.hidden = false;
+}
+
+function showCleanupStage(stage, choice = null) {
+  const { plan } = cleanup;
+  const options = stage === "main" ? mainOptions(plan)
+    : stage === "days" ? daysOptions(plan)
+      : confirmOptions(choice);
+  const rows = options.map((option, index) => {
+    const row = document.createElement("li");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-disabled", String(Boolean(option.disabled)));
+    const label = document.createElement("span");
+    label.textContent = option.label;
+    row.append(label);
+    if (option.detail) {
+      const detail = document.createElement("span");
+      detail.className = "action-detail";
+      detail.textContent = option.detail;
+      row.append(detail);
+    }
+    row.addEventListener("click", () => {
+      cleanup.index = index;
+      cleanupEnter();
+    });
+    return row;
+  });
+  const index = stage === "confirm" ? confirmDefaultIndex(choice) : 0;
+  rows.forEach((row, at) => row.setAttribute("aria-selected", String(at === index)));
+  cleanup = { ...cleanup, stage, choice, options, rows, index };
+  cleanupTitle.textContent = stageTitle(stage, choice);
+  cleanupNote.textContent = stageNote(stage, choice);
+  cleanupList.replaceChildren(...rows);
+}
+
+function closeCleanup() {
+  cleanup = null;
+  cleanupMenu.hidden = true;
+  query.focus();
+}
+
+function moveInCleanup(step) {
+  const next = Math.max(0, Math.min(cleanup.options.length - 1, cleanup.index + step));
+  cleanup.rows[cleanup.index].setAttribute("aria-selected", "false");
+  cleanup.rows[next].setAttribute("aria-selected", "true");
+  cleanup.index = next;
+}
+
+function cleanupEnter() {
+  const option = cleanup.options[cleanup.index];
+  if (!option || option.disabled) return;
+  if (option.cancel) closeCleanup();
+  else if (option.run) runCleanup(option);
+  else showCleanupStage(option.next, option);
+}
+
+async function runCleanup({ kind, days }) {
+  closeCleanup();
+  try {
+    const outcome = await invoke("cleanup_run", { kind, days: days ?? null });
+    marked = [];
+    await refresh(true);
+    showToast(deletedMessage(outcome), outcome.undoable);
+  } catch (reason) {
+    showError(reason);
+  }
+}
+
+// Keys while the clean-up menu is open; none reach the list.
+function cleanupKeydown(event) {
+  event.preventDefault();
+  if (event.key === "Escape") {
+    if (cleanup.stage === "main") closeCleanup();
+    else showCleanupStage("main");
+  } else if (navigationDirection(event) !== 0) moveInCleanup(navigationDirection(event));
+  else if (event.key === "Enter") cleanupEnter();
+}
+
 // "?" types into the search when there is one, so it only opens help on an
 // empty search. F1 always works.
 function isHelpKey(event) {
@@ -426,6 +608,10 @@ function setHelp(open) {
 document.addEventListener("keydown", (event) => {
   if (menu) {
     menuKeydown(event);
+    return;
+  }
+  if (cleanup) {
+    cleanupKeydown(event);
     return;
   }
   if (!help.hidden) {
@@ -454,9 +640,18 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (marked.length) chooseMarked(chooseMode(event));
     else choose(filtered[selected], chooseMode(event));
-  } else if (event.ctrlKey && event.key.toLowerCase() === "d") {
+  } else if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === "d") {
     event.preventDefault();
-    deleteEntry(filtered[selected]);
+    openCleanup();
+  } else if (event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "d") {
+    event.preventDefault();
+    // Marked entries go together; with none marked, the selected one.
+    deleteEntries(marked.length ? marked : filtered[selected] ? [filtered[selected]] : []);
+  } else if (undoPending && event.ctrlKey && !event.shiftKey && !event.altKey
+    && event.key.toLowerCase() === "z") {
+    // Only while a deletion can be undone; otherwise Ctrl-Z edits the search.
+    event.preventDefault();
+    undoDelete();
   } else if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === "s") {
     event.preventDefault();
     togglePin(filtered[selected]);
@@ -487,6 +682,9 @@ actionsMenu.addEventListener("click", (event) => {
   if (event?.target === actionsMenu) closeActions();
 });
 listen("clipy-opened", () => {
+  hideToast(true);
+  cleanup = null;
+  cleanupMenu.hidden = true;
   help.hidden = true;
   menu = null;
   actionsMenu.hidden = true;

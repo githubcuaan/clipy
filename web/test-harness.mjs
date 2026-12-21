@@ -24,6 +24,8 @@ const SELECTORS = [
   "#query", "#items", "#count", "#empty", "#preview-content", "#language",
   "#error", "#close", "#meta", "#paste-bar", "#paste-target", "#paste-keys",
   "#config-error", "#help", "#actions", "#action-list",
+  "#origin", "#origin-time", "#origin-app",
+    "#toast", "#cleanup", "#cleanup-title", "#cleanup-list", "#cleanup-note",
 ];
 
 export const tick = () => new Promise(setImmediate);
@@ -64,6 +66,7 @@ export async function loadPicker(respond = () => undefined) {
           if (command === "paste_info") return { class: null, autopaste: false, keys: [] };
           if (command === "scheme_colors") return {};
           if (command === "config_errors") return [];
+          if (command === "delete_entries") return { count: args.entries.length, undoable: true };
           if (command === "preview_entry") return { kind: "text", content: "x", chars: 1, lines: 1 };
           return null;
         },

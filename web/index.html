@@ -36,6 +36,10 @@
           <div class="preview-header">
             <span id="language" class="chip"></span>
             <span id="meta" class="meta"></span>
+            <span id="origin" class="origin" hidden>
+              <span id="origin-time" class="origin-time"></span>
+              <span id="origin-app" class="origin-app"></span>
+            </span>
           </div>
           <div id="preview-content" class="preview-content">
             Select an entry to preview it.
@@ -49,6 +53,7 @@
           </div>
         </section>
       </div>
+      <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
       <footer>
         <span class="hint"><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
         <span class="hint"><kbd>↵</kbd> paste</span>
@@ -69,11 +74,15 @@
       >
         <div class="overlay-card">
           <h2 id="help-title">Keyboard shortcuts</h2>
+          <h3 class="help-group">Navigate</h3>
           <dl class="help-keys">
             <dt>
               <kbd>↑</kbd><kbd>↓</kbd> · <kbd>Ctrl</kbd><kbd>P</kbd><kbd>N</kbd>
             </dt>
             <dd>Move the selection</dd>
+          </dl>
+          <h3 class="help-group">Paste</h3>
+          <dl class="help-keys">
             <dt><kbd>↵</kbd></dt>
             <dd>Copy and paste the selected entry</dd>
             <dt><kbd>⇧</kbd><kbd>↵</kbd></dt>
@@ -82,24 +91,44 @@
             <dd>Copy only, don't paste</dd>
             <dt><kbd>Alt</kbd><kbd>1</kbd>…<kbd>9</kbd></dt>
             <dd>Copy and paste the numbered row</dd>
+          </dl>
+          <h3 class="help-group">Select and delete</h3>
+          <dl class="help-keys">
             <dt><kbd>Tab</kbd> · <kbd>⇧</kbd><kbd>Tab</kbd></dt>
             <dd>
               Mark and move down / up; <kbd>↵</kbd> then pastes all marked, one
               per line
             </dd>
+            <dt><kbd>Ctrl</kbd><kbd>D</kbd></dt>
+            <dd>
+              Delete the entry, or all marked entries; unpins a pinned one
+            </dd>
+            <dt><kbd>Ctrl</kbd><kbd>Z</kbd></dt>
+            <dd>Undo the last deletion while its message is shown</dd>
+          </dl>
+          <h3 class="help-group">Organize</h3>
+          <dl class="help-keys">
+            <dt><kbd>Ctrl</kbd><kbd>S</kbd></dt>
+            <dd>Pin to the top, or unpin</dd>
             <dt><kbd>Ctrl</kbd><kbd>K</kbd></dt>
             <dd>
               Actions for the entry: open or clean a URL, format JSON, change
               case, base64, save or open an image
             </dd>
-            <dt><kbd>Ctrl</kbd><kbd>S</kbd></dt>
-            <dd>Pin to the top, or unpin</dd>
-            <dt><kbd>Ctrl</kbd><kbd>D</kbd></dt>
-            <dd>Delete the entry, or unpin a pinned one</dd>
+            <dt><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>D</kbd></dt>
+            <dd>
+              Clean up: delete all history, entries older than N days, or
+              duplicates
+            </dd>
+          </dl>
+          <h3 class="help-group">General</h3>
+          <dl class="help-keys">
+            <dt><kbd>?</kbd> · <kbd>F1</kbd></dt>
+            <dd>Show or hide this help (<kbd>?</kbd> on an empty search)</dd>
             <dt><kbd>Esc</kbd></dt>
             <dd>Hide clipy</dd>
           </dl>
-          <h2>Search filters</h2>
+          <h3 class="help-group">Search filters</h3>
           <dl class="help-keys">
             <dt>
               <code>img:</code> <code>code:</code> <code>url:</code>
@@ -137,6 +166,28 @@
           <p class="overlay-note">
             <kbd>↵</kbd> run · <kbd>Alt</kbd><kbd>↵</kbd> copy only ·
             <kbd>Esc</kbd> close
+          </p>
+        </div>
+      </div>
+      <div
+        id="cleanup"
+        class="overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cleanup-title"
+        hidden
+      >
+        <div class="overlay-card actions-card">
+          <h2 id="cleanup-title">Clean up</h2>
+          <ul
+            id="cleanup-list"
+            class="action-list"
+            role="listbox"
+            aria-labelledby="cleanup-title"
+          ></ul>
+          <p id="cleanup-note" class="overlay-note"></p>
+          <p class="overlay-note">
+            <kbd>↵</kbd> choose · <kbd>Esc</kbd> back
           </p>
         </div>
       </div>

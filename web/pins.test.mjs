@@ -46,10 +46,10 @@ test("pins are listed first under their own header and act like entries", async 
   assert.deepEqual(rows.map(label), ["ls -la", "me@example.com", "hello", "ls -la"]);
   assert.equal(rows[3].getAttribute("aria-selected"), "true");
 
-  // Ctrl-D on a pin unpins it through delete_entry.
+  // Ctrl-D on a pin unpins it through delete_entries.
   picker.keydown(key("ArrowUp"));
   picker.keydown(key("ArrowUp"));
   picker.keydown(key("d", { ctrlKey: true }));
   await tick();
-  assert.deepEqual(picker.called("delete_entry").at(-1).args, { pin: "p1" });
+  assert.deepEqual(picker.called("delete_entries").at(-1).args, { entries: [{ pin: "p1" }] });
 });

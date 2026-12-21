@@ -26,6 +26,12 @@ pub struct Entry {
     /// Text read from an image by OCR, when that is on and done.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ocr: Option<String>,
+    /// When the entry was copied (Unix seconds), if the watcher saw it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copied_at: Option<u64>,
+    /// Window class that had focus when it was copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 const IMAGE_FORMATS: &[&str] = &["png", "jpeg", "jpg", "gif", "webp", "bmp"];
@@ -72,8 +78,24 @@ pub fn list() -> Result<Vec<Entry>, String> {
                 label: label.to_owned(),
                 kind: kind_of(label),
                 ocr: None,
+                copied_at: None,
+                app: None,
             }
         })
+        .collect())
+}
+
+/// The cliphist id at the start of a `cliphist list` line.
+pub fn entry_id(line: &str) -> Option<u64> {
+    line.split_once('\t')?.0.parse().ok()
+}
+
+/// Ids of the entries in the history, newest first.
+pub fn list_ids() -> Result<Vec<u64>, String> {
+    let output = run("cliphist", &["list"], None)?;
+    Ok(String::from_utf8_lossy(&output)
+        .lines()
+        .filter_map(entry_id)
         .collect())
 }
 
@@ -81,8 +103,17 @@ pub fn decode(line: &str) -> Result<Vec<u8>, String> {
     run("cliphist", &["decode"], Some(line.as_bytes()))
 }
 
-pub fn delete(line: &str) -> Result<(), String> {
-    run("cliphist", &["delete"], Some(line.as_bytes())).map(drop)
+/// Delete entries by their `cliphist list` lines, in one call.
+pub fn delete_many(lines: &[String]) -> Result<(), String> {
+    if lines.is_empty() {
+        return Ok(());
+    }
+    run("cliphist", &["delete"], Some(lines.join("\n").as_bytes())).map(drop)
+}
+
+/// Add `bytes` to the history as the newest entry.
+pub fn store(bytes: &[u8]) -> Result<(), String> {
+    run("cliphist", &["store"], Some(bytes)).map(drop)
 }
 
 pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {
@@ -112,6 +143,14 @@ pub fn copy_to_clipboard(bytes: &[u8], mime: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_come_from_the_start_of_a_list_line() {
+        assert_eq!(entry_id("1054\tsome text"), Some(1054));
+        assert_eq!(entry_id("7\t"), Some(7));
+        assert_eq!(entry_id("no tab"), None);
+        assert_eq!(entry_id("x\ttext"), None);
+    }
 
     #[test]
     fn labels_are_classified() {

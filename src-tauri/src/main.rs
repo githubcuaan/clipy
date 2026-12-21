@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod cleanup;
 mod cliphist;
 mod config;
 mod highlight;
+mod meta;
 mod ocr;
 mod paste;
 mod pins;
@@ -11,14 +13,17 @@ mod plain;
 mod preview;
 mod process;
 mod theme;
+mod trash;
 
 use actions::Action;
 use cliphist::{Entry, Kind};
 use config::Config;
+use meta::Meta;
 use ocr::Ocr;
 use paste::PasteTarget;
 use pins::{PinEntry, Pins};
 use preview::Preview;
+use trash::{Cliphist, Undo};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -37,6 +42,10 @@ struct AppState {
     pins: Option<Pins>,
     /// None when there is no cache directory; only used when OCR is on.
     ocr: Option<Arc<Ocr>>,
+    /// None when there is no data directory; written by `clipy --watch`.
+    meta: Option<Meta>,
+    /// The last deletion, until the next one or until it is discarded.
+    undo: Undo,
 }
 
 impl AppState {
@@ -147,9 +156,24 @@ struct PasteInfo {
     keys: Vec<&'static str>,
 }
 
+/// The history, each entry with its copy time and app when they are known.
+fn stamped_entries(state: &AppState) -> Result<Vec<Entry>, String> {
+    let mut entries = cliphist::list()?;
+    if let Some(meta) = &state.meta {
+        let records = meta.read();
+        for entry in &mut entries {
+            if let Some(stamp) = cliphist::entry_id(&entry.line).and_then(|id| records.get(&id)) {
+                entry.copied_at = Some(stamp.at);
+                entry.app = stamp.app.clone();
+            }
+        }
+    }
+    Ok(entries)
+}
+
 #[tauri::command]
 fn list_entries(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Entry>, String> {
-    let mut entries = cliphist::list()?;
+    let mut entries = stamped_entries(&state)?;
     let config = state.config()?;
     if let (true, Some(ocr)) = (config.ocr, state.ocr.as_ref()) {
         let images: Vec<String> = entries
@@ -190,17 +214,146 @@ async fn preview_entry(
     .map_err(|error| error.to_string())?
 }
 
+/// What a deletion did, for the toast.
+#[derive(Serialize)]
+struct DeleteOutcome {
+    count: usize,
+    /// Whether Ctrl-Z can bring the entries back.
+    undoable: bool,
+}
+
+/// Delete history lines and pins, keeping what undo needs.
+fn delete_sources(
+    state: &AppState,
+    lines: Vec<String>,
+    pin_ids: Vec<String>,
+) -> Result<DeleteOutcome, String> {
+    let (count, removed) = trash::remove(
+        &Cliphist,
+        &lines,
+        &pin_ids,
+        state.pins.as_ref(),
+        state.meta.as_ref(),
+    )?;
+    let undoable = removed.is_some();
+    state.undo.set(removed);
+    Ok(DeleteOutcome { count, undoable })
+}
+
+/// Delete history entries, and unpin pins (their history entries, if any,
+/// stay). Reading and deleting many entries takes a moment, so this runs off
+/// the UI thread.
 #[tauri::command]
-/// Delete a history entry, or unpin a pin (its history entry, if any, stays).
-fn delete_entry(
-    line: Option<String>,
-    pin: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    match Source::from_args(line, pin)? {
-        Source::History(line) => cliphist::delete(&line),
-        Source::Pin(id) => state.pins()?.remove(&id),
-    }
+async fn delete_entries(
+    entries: Vec<SourceArgs>,
+    app: AppHandle,
+) -> Result<DeleteOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (mut lines, mut pin_ids) = (Vec::new(), Vec::new());
+        for entry in entries {
+            match Source::from_args(entry.line, entry.pin)? {
+                Source::History(line) => lines.push(line),
+                Source::Pin(id) => pin_ids.push(id),
+            }
+        }
+        delete_sources(&app.state::<AppState>(), lines, pin_ids)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Ctrl-Z: bring back the last deletion. Returns how many entries came back.
+#[tauri::command]
+async fn undo_delete(app: AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let removed = state.undo.take().ok_or("Nothing to undo.")?;
+        trash::restore(&Cliphist, removed, state.pins.as_ref(), state.meta.as_ref())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Forget the last deletion once the toast offering to undo it is gone.
+#[tauri::command]
+fn discard_undo(state: State<'_, AppState>) {
+    state.undo.set(None);
+}
+
+#[derive(Serialize)]
+struct OlderCount {
+    days: u64,
+    count: usize,
+}
+
+/// What each clean-up choice would delete, for the clean-up menu.
+#[derive(Serialize)]
+struct CleanupPlan {
+    all: usize,
+    duplicates: usize,
+    older: Vec<OlderCount>,
+    /// Entries with no copy time, which "older than" leaves alone.
+    undated: usize,
+}
+
+#[tauri::command]
+async fn cleanup_plan(app: AppHandle) -> Result<CleanupPlan, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let entries = stamped_entries(&app.state::<AppState>())?;
+        let now = meta::now();
+        Ok(CleanupPlan {
+            all: entries.len(),
+            duplicates: cleanup::duplicates(&entries, &cliphist::decode).len(),
+            older: cleanup::OLDER_DAYS
+                .iter()
+                .map(|&days| OlderCount {
+                    days,
+                    count: cleanup::older_than(&entries, now, days).len(),
+                })
+                .collect(),
+            undated: cleanup::undated(&entries),
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum CleanupKind {
+    All,
+    Older,
+    Duplicates,
+}
+
+/// Delete what a clean-up choice selects. The choice is worked out again here,
+/// so entries copied since the menu was opened are judged like the others.
+#[tauri::command]
+async fn cleanup_run(
+    kind: CleanupKind,
+    days: Option<u64>,
+    app: AppHandle,
+) -> Result<DeleteOutcome, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let entries = stamped_entries(&state)?;
+        let lines = match kind {
+            CleanupKind::All => entries.iter().map(|entry| entry.line.clone()).collect(),
+            CleanupKind::Older => {
+                let days = days
+                    .filter(|days| cleanup::OLDER_DAYS.contains(days))
+                    .ok_or("choose how many days")?;
+                cleanup::older_than(&entries, meta::now(), days)
+            }
+            CleanupKind::Duplicates => cleanup::duplicates(&entries, &cliphist::decode),
+        };
+        if lines.is_empty() {
+            return Err("Nothing to delete.".to_owned());
+        }
+        delete_sources(&state, lines, Vec::new())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -461,6 +614,17 @@ fn main() {
         return;
     }
 
+    if env::args().any(|arg| arg == "--watch") {
+        let result = Meta::default_location()
+            .ok_or_else(|| "--watch needs $XDG_DATA_HOME or $HOME".to_owned())
+            .and_then(|meta| meta::watch(&meta));
+        if let Err(error) = result {
+            eprintln!("clipy --watch: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             let Some(window) = app.get_webview_window("main") else {
@@ -495,6 +659,8 @@ fn main() {
                 ocr: cache_dir()
                     .ok()
                     .map(|dir| Arc::new(Ocr::new("tesseract", dir.join("ocr.json")))),
+                meta: Meta::default_location(),
+                undo: Undo::default(),
             });
             if let Some(window) = app.get_webview_window("main") {
                 fit_to_monitor(&window, ratio)?;
@@ -506,7 +672,11 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_entries,
             preview_entry,
-            delete_entry,
+            delete_entries,
+            undo_delete,
+            discard_undo,
+            cleanup_plan,
+            cleanup_run,
             list_pins,
             toggle_pin,
             choose_entry,
