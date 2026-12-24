@@ -114,6 +114,8 @@ struct SourceArgs {
     pin: Option<String>,
 }
 
+const TEXT_MIME: &str = "text/plain;charset=utf-8";
+
 /// Join several text entries, one per line, in the order they were marked.
 /// Images and other binary data cannot be joined into text, so they are refused.
 fn combined_text(parts: Vec<Vec<u8>>, mode: ChooseMode) -> Result<Vec<u8>, String> {
@@ -146,7 +148,38 @@ fn clipboard_content(bytes: Vec<u8>, mode: ChooseMode) -> (Vec<u8>, &'static str
             .into_bytes(),
         ChooseMode::Paste | ChooseMode::Copy => bytes,
     };
-    (bytes, "text/plain;charset=utf-8")
+    (bytes, TEXT_MIME)
+}
+
+/// Clipboard payloads for a multi-selection, in marking order. A text-only
+/// selection stays one joined payload; as soon as an image is included, each
+/// entry becomes its own payload because the clipboard holds one image at a
+/// time. Text entries keep their exact bytes unless plain mode was requested.
+fn clipboard_items(
+    parts: Vec<Vec<u8>>,
+    mode: ChooseMode,
+) -> Result<Vec<(Vec<u8>, &'static str)>, String> {
+    if parts
+        .iter()
+        .all(|bytes| preview::image_type(bytes).is_none())
+    {
+        return Ok(vec![(combined_text(parts, mode)?, TEXT_MIME)]);
+    }
+    parts
+        .into_iter()
+        .map(|bytes| {
+            if preview::image_type(&bytes).is_some() {
+                return Ok(clipboard_content(bytes, mode));
+            }
+            let text = String::from_utf8(bytes)
+                .map_err(|_| "Binary entries can't be combined; unmark them.".to_owned())?;
+            let text = match mode {
+                ChooseMode::Plain => plain::plain_text(&text).into_owned(),
+                ChooseMode::Paste | ChooseMode::Copy => text,
+            };
+            Ok((text.into_bytes(), TEXT_MIME))
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -390,7 +423,8 @@ fn choose_entry(
     deliver(&bytes, mime, mode, &window, &state)
 }
 
-/// Copy the marked entries joined line by line, then paste like `choose_entry`.
+/// Copy and paste the marked entries. Text-only selections are joined line by
+/// line; selections containing images are pasted one entry at a time.
 #[tauri::command]
 fn choose_entries(
     entries: Vec<SourceArgs>,
@@ -403,8 +437,7 @@ fn choose_entries(
         .into_iter()
         .map(|entry| Source::from_args(entry.line, entry.pin)?.bytes(state.pins.as_ref()))
         .collect::<Result<Vec<_>, _>>()?;
-    let bytes = combined_text(parts, mode)?;
-    deliver(&bytes, "text/plain;charset=utf-8", mode, &window, &state)
+    deliver_many(clipboard_items(parts, mode)?, mode, &window, &state)
 }
 
 #[derive(Serialize)]
@@ -557,6 +590,31 @@ fn deliver(
     window.hide().map_err(|error| error.to_string())?;
     if let Some(target) = state.target()? {
         paste::paste_into(target, state.config()?, mode != ChooseMode::Copy);
+    }
+    Ok(())
+}
+
+/// Put the first payload on the clipboard, then paste the payloads one at a
+/// time. The clipboard holds one image at a time, so multi-image selections
+/// need one paste shortcut per image.
+fn deliver_many(
+    items: Vec<(Vec<u8>, &'static str)>,
+    mode: ChooseMode,
+    window: &WebviewWindow,
+    state: &AppState,
+) -> Result<(), String> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    if items.len() == 1 {
+        let (bytes, mime) = items.into_iter().next().unwrap();
+        return deliver(&bytes, mime, mode, window, state);
+    }
+    let (first, mime) = &items[0];
+    cliphist::copy_to_clipboard(first, mime)?;
+    window.hide().map_err(|error| error.to_string())?;
+    if let Some(target) = state.target()? {
+        paste::paste_items_into(target, state.config()?, items, mode != ChooseMode::Copy);
     }
     Ok(())
 }
@@ -735,7 +793,58 @@ mod tests {
     }
 
     #[test]
-    fn images_and_binary_data_are_not_combined() {
+    fn text_only_clipboard_items_stay_joined() {
+        let items = clipboard_items(
+            vec![b"<p>Hi <b>there</b></p>".to_vec(), b"plain".to_vec()],
+            ChooseMode::Plain,
+        )
+        .unwrap();
+        assert_eq!(items, vec![(b"Hi there\nplain".to_vec(), TEXT_MIME)]);
+    }
+
+    #[test]
+    fn marked_images_become_one_clipboard_item_each_in_order() {
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let jpeg = b"\xff\xd8\xffrest".to_vec();
+        let items = clipboard_items(
+            vec![png.clone(), b"caption".to_vec(), jpeg.clone()],
+            ChooseMode::Paste,
+        )
+        .unwrap();
+        assert_eq!(
+            items,
+            vec![
+                (png, "image/png"),
+                (b"caption".to_vec(), TEXT_MIME),
+                (jpeg, "image/jpeg"),
+            ]
+        );
+    }
+
+    #[test]
+    fn plain_mode_applies_to_text_beside_marked_images() {
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let items = clipboard_items(
+            vec![png.clone(), b"<p>Hi <b>there</b></p>".to_vec()],
+            ChooseMode::Plain,
+        )
+        .unwrap();
+        assert_eq!(
+            items,
+            vec![(png, "image/png"), (b"Hi there".to_vec(), TEXT_MIME)]
+        );
+    }
+
+    #[test]
+    fn binary_data_still_cannot_be_pasted_with_marked_images() {
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let binary = vec![0xff, 0xfe, 0x00];
+        let error = clipboard_items(vec![png, binary], ChooseMode::Paste).unwrap_err();
+        assert!(error.contains("Binary"), "{error}");
+    }
+
+    #[test]
+    fn combined_text_rejects_images_and_binary_data() {
         let image = b"\x89PNG\r\n\x1a\nrest".to_vec();
         let error = combined_text(vec![b"a".to_vec(), image], ChooseMode::Paste).unwrap_err();
         assert!(error.contains("Images"), "{error}");
