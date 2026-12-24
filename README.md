@@ -70,10 +70,12 @@ line counts as text, and copied Markdown counts as text.
 | Ctrl-Z | Undo the last deletion, while its message is on screen. |
 | Ctrl-Shift-D | Clean up: delete everything, old entries or duplicates (see below). |
 
-With entries marked, Enter (and Shift-Enter, Alt-Enter) copies all of them
-joined one per line, in the order they were marked, then pastes once. Images
-cannot be combined. Marks stay while you change the search and are cleared
-when the picker opens again.
+With entries marked, Enter uses all of them in the order they were marked.
+Text-only selections are joined one per line and pasted once. When images are
+included, entries are pasted one at a time because the clipboard holds one
+image at a time. Shift-Enter uses plain text for text entries; Alt-Enter only
+copies (with several images, only the first stays on the clipboard). Marks
+stay while you change the search and are cleared when the picker opens again.
 
 ### Deleting and undo
 

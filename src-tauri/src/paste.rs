@@ -1,4 +1,5 @@
 use crate::{
+    cliphist,
     config::{Config, Shortcut},
     process::run,
 };
@@ -121,6 +122,49 @@ pub fn paste_into(target: PasteTarget, config: Config, send_shortcut: bool) {
             return;
         }
         let _ = run("wtype", paste_args(&target.class, &config), None);
+    });
+}
+
+/// Paste a multi-selection one payload at a time. The first payload is already
+/// on the clipboard; the rest are copied just before their paste shortcut.
+pub fn paste_items_into(
+    target: PasteTarget,
+    config: Config,
+    items: Vec<(Vec<u8>, &'static str)>,
+    send_shortcut: bool,
+) {
+    if items.is_empty() {
+        return;
+    }
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        if !focus_target(&target) || !send_shortcut || !config.autopaste {
+            return;
+        }
+        thread::sleep(Duration::from_secs_f64(config.delay));
+        if !target_is_focused(&target) {
+            return;
+        }
+        for (index, (bytes, mime)) in items.iter().enumerate() {
+            if index > 0 {
+                // Give the target time to read the previous clipboard image
+                // before replacing it with the next one.
+                thread::sleep(Duration::from_millis(250));
+                if !target_is_focused(&target) {
+                    return;
+                }
+                if let Err(error) = cliphist::copy_to_clipboard(bytes, mime) {
+                    eprintln!("clipy: {error}");
+                    return;
+                }
+                // Let the new clipboard owner settle before sending the key.
+                thread::sleep(Duration::from_millis(50));
+            }
+            if let Err(error) = run("wtype", paste_args(&target.class, &config), None) {
+                eprintln!("clipy: {error}");
+                return;
+            }
+        }
     });
 }
 

@@ -386,7 +386,13 @@ async function refreshConfigErrors() {
 function showPasteBar() {
   if (!pasteInfo) return;
   const armed = Boolean(pasteInfo.class) && pasteInfo.autopaste;
-  const what = marked.length ? `${marked.length} entries` : "";
+  const hasImage = marked.some((item) => item.kind === "image");
+  const copiesOnlyFirst = hasImage && marked.length > 1 && !armed;
+  const what = marked.length
+    ? copiesOnlyFirst
+      ? `first of ${marked.length} entries`
+      : `${marked.length} ${marked.length === 1 ? "entry" : "entries"}`
+    : "";
   pasteBar.className = armed ? "paste-bar armed" : "paste-bar";
   pasteTarget.textContent = armed
     ? `Paste ${what ? `${what} ` : ""}into ${pasteInfo.class}`
