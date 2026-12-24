@@ -7,6 +7,16 @@ export function navigationDirection(event) {
   return 0;
 }
 
+// Tab marks and moves down; Shift-Tab marks and moves up. GTK/WebKit may
+// report Shift-Tab as ISO_Left_Tab, or only identify the physical Tab key in
+// `code`, so accept both in addition to the usual key/shiftKey combination.
+export function markDirection(event) {
+  if (event.ctrlKey || event.altKey || event.metaKey) return 0;
+  if (event.key === "ISO_Left_Tab") return -1;
+  if (event.key !== "Tab" && event.code !== "Tab") return 0;
+  return event.shiftKey ? -1 : 1;
+}
+
 // Number of rows reachable with Alt-1 … Alt-9.
 export const QUICK_PICKS = 9;
 

@@ -1,5 +1,5 @@
 import { filterEntries, parseQuery } from "./search.mjs";
-import { chooseMode, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
+import { chooseMode, markDirection, navigationDirection, quickPickIndex, QUICK_PICKS } from "./keyboard.mjs";
 import { describeOrigin } from "./age.mjs";
 import {
   confirmDefaultIndex, confirmOptions, daysOptions, deletedMessage, entriesText, mainOptions,
@@ -620,12 +620,16 @@ document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" || isHelpKey(event)) setHelp(false);
     return;
   }
+  const mark = markDirection(event);
   if (isHelpKey(event)) {
     event.preventDefault();
     setHelp(true);
   } else if (event.key === "Escape") {
     event.preventDefault();
     invoke("hide_window").catch(showError);
+  } else if (mark !== 0) {
+    event.preventDefault();
+    toggleMark(mark);
   } else if (navigationDirection(event) !== 0) {
     event.preventDefault();
     moveSelection(Math.max(0, Math.min(filtered.length - 1, selected + navigationDirection(event))));
@@ -633,9 +637,6 @@ document.addEventListener("keydown", (event) => {
   } else if (quickPickIndex(event) >= 0) {
     event.preventDefault();
     choose(filtered[quickPickIndex(event)]);
-  } else if (event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    event.preventDefault();
-    toggleMark(event.shiftKey ? -1 : 1);
   } else if (event.key === "Enter" && chooseMode(event)) {
     event.preventDefault();
     if (marked.length) chooseMarked(chooseMode(event));
