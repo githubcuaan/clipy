@@ -20,7 +20,7 @@ test("Tab marks entries and Enter pastes them together in marking order", async 
   picker.keydown(key("ArrowDown"));
   picker.keydown(key("Tab")); // mark b, move to c
   assert.equal(rows()[3].getAttribute("aria-selected"), "true", "Tab moves down after marking");
-  picker.keydown(key("Tab", { shiftKey: true })); // mark c, move up to b
+  picker.keydown(key("Unidentified", { shiftKey: true, code: "Tab" })); // mark c, move up to b
   assert.equal(rows()[2].getAttribute("aria-selected"), "true", "Shift-Tab moves up");
   assert.equal(marked().length, 2);
   picker.keydown(key("ArrowUp"));

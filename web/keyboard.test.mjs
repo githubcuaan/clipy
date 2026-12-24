@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseMode, navigationDirection, quickPickIndex } from "./keyboard.mjs";
+import { chooseMode, markDirection, navigationDirection, quickPickIndex } from "./keyboard.mjs";
 
 test("Ctrl-N and Ctrl-P navigate like the arrow keys", () => {
   const key = (name, ctrlKey = false) => ({
@@ -12,6 +12,19 @@ test("Ctrl-N and Ctrl-P navigate like the arrow keys", () => {
   assert.equal(navigationDirection(key("ArrowUp")), -1);
   assert.equal(navigationDirection(key("n")), 0);
   assert.equal(navigationDirection({ ...key("p", true), shiftKey: true }), 0);
+});
+
+test("Tab marks down and Shift-Tab marks up, including GTK's ISO_Left_Tab", () => {
+  const key = (name, extra = {}) => ({
+    key: name, code: name, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false,
+    ...extra,
+  });
+  assert.equal(markDirection(key("Tab")), 1);
+  assert.equal(markDirection(key("Tab", { shiftKey: true })), -1);
+  assert.equal(markDirection(key("ISO_Left_Tab", { shiftKey: true })), -1);
+  assert.equal(markDirection({ ...key("Unidentified", { shiftKey: true }), code: "Tab", keyCode: 9 }), -1);
+  assert.equal(markDirection(key("Tab", { ctrlKey: true })), 0);
+  assert.equal(markDirection(key("a")), 0);
 });
 
 test("Alt-1 … Alt-9 pick rows 0 … 8 by physical key", () => {
