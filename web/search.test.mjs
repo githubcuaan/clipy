@@ -47,3 +47,20 @@ test("images match the words OCR found in them, after label matches", () => {
   assert.deepEqual(labels("bfm"), []);
   assert.deepEqual(labels("react vue"), []);
 });
+
+test("equal matches are ordered by newest copy time", () => {
+  const entries = [
+    { label: "note", copiedAt: 300 },
+    { label: "note", copiedAt: 100 },
+    { label: "note" },
+    { label: "note", copiedAt: 200 },
+    { label: "notes", copiedAt: 50 },
+  ];
+  const times = (query) => filterEntries(entries, query).map((entry) => entry.copiedAt);
+  assert.deepEqual(times("note"), [300, 200, 100, 50, undefined]);
+});
+
+test("without search text the list keeps history order", () => {
+  const entries = [{ label: "a", copiedAt: 300 }, { label: "b", copiedAt: 100 }];
+  assert.deepEqual(filterEntries(entries, ""), entries);
+});

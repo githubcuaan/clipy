@@ -29,7 +29,9 @@ const KIND_PREFIXES = {
 export function parseQuery(query) {
   const match = /^\s*([a-z]+):\s*/i.exec(query);
   const kind = match && KIND_PREFIXES[match[1].toLowerCase()];
-  return kind ? { kind, text: query.slice(match[0].length) } : { kind: null, text: query };
+  return kind
+    ? { kind, text: query.slice(match[0].length) }
+    : { kind: null, text: query };
 }
 
 // Ranks below every label match, so text found in an image comes last.
@@ -50,12 +52,26 @@ function rank(entry, text) {
   return ocrMatches(entry.ocr, text) ? OCR_RANK : null;
 }
 
+// Equal matches: newest copy first. Entries without a copy time come last.
+function byNewest(a, b) {
+  const known = (entry) => Number.isFinite(entry.copiedAt);
+  if (known(a) && known(b)) return b.copiedAt - a.copiedAt;
+  return known(b) - known(a);
+}
+
 export function filterEntries(entries, query) {
   const { kind, text } = parseQuery(query);
+  // With no search text the list keeps history order (newest first).
+  const searching = text.trim() !== "";
   return entries
     .filter((entry) => !kind || entry.kind === kind)
     .map((entry, index) => ({ entry, index, rank: rank(entry, text) }))
     .filter(({ rank }) => rank !== null)
-    .sort((a, b) => b.rank - a.rank || a.index - b.index)
+    .sort(
+      (a, b) =>
+        b.rank - a.rank ||
+        (searching && byNewest(a.entry, b.entry)) ||
+        a.index - b.index,
+    )
     .map(({ entry }) => entry);
 }
